@@ -1,0 +1,18 @@
+---
+import Default from '@astrojs/starlight/components/Footer.astro';
+---
+
+<Default><slot /></Default>
+
+<p class="analytics-note">
+  This site uses <a href="https://www.goatcounter.com" target="_blank" rel="noopener">GoatCounter</a>
+  for page counts — no cookies, no personal data, no tracking across sites.
+</p>
+
+<style>
+  .analytics-note {
+    margin-top: 1.5rem;
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+  }
+</style>
