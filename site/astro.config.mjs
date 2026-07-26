@@ -10,6 +10,7 @@ export default defineConfig({
       customCss: ['./src/styles/docs.css'],
       components: {
         ThemeProvider: './src/components/ThemeProvider.astro',
+        Footer: './src/components/Footer.astro',
       },
       head: [
         { tag: 'link', attrs: { rel: 'preconnect', href: 'https://fonts.googleapis.com' } },
@@ -19,6 +20,14 @@ export default defineConfig({
           attrs: {
             rel: 'stylesheet',
             href: 'https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap',
+          },
+        },
+        {
+          tag: 'script',
+          attrs: {
+            async: true,
+            src: '//gc.zgo.at/count.js',
+            'data-goatcounter': 'https://ccswitch.goatcounter.com/count',
           },
         },
       ],
