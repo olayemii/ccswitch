@@ -49,6 +49,8 @@ ccswitch add                guided setup (login / api-key / bedrock /
                             bedrock-key / custom; config isolation; optional
                             token capture)
 ccswitch help               overview of auth types and common commands
+ccswitch isolate <name>     give a login profile its own config dir so ccuse
+                            switches one shell with your OAuth sign-in
 ccswitch token <name>       capture a long-lived OAuth token (claude setup-token)
                             for a login profile, enabling per-shell on macOS
 ccswitch refresh <name>     replace a bedrock-key profile's bearer token in
@@ -245,36 +247,41 @@ liveness probe** (endpoints vary too much for a shared health check), and
 `ccswitch refresh` is `bedrock-key`-only — rotate a custom token with
 `ccswitch add --force`.
 
-## macOS keychain caveat
+## Per-shell OAuth login (`isolate`)
 
-On macOS, subscription logins are stored in the encrypted login keychain,
-which is a single global slot — it is not isolated per shell or per
-`CLAUDE_CONFIG_DIR`. This means two different subscription *logins* cannot be
-simultaneously live via the keychain on macOS: per-shell parallelism for a
-login profile requires a captured long-lived OAuth token instead of the live
-keychain credential.
+A `login` profile can run in one shell while other shells and the desktop app
+stay on a different account, using your normal OAuth sign-in:
 
-Run `ccswitch token <name>` (wraps `claude setup-token`) to capture a token
-for a login profile before using `ccswitch env <name>` on macOS. Without a
-captured token, `env` will explain this and refuse to proceed for a login
-profile.
+```bash
+ccswitch isolate work          # once: give the profile its own config dir
+ccuse work && claude /login    # once: sign in to that account in this shell
+ccuse work                     # from then on: switch only this shell
+```
 
-**On all platforms — macOS, Windows, and Linux — `ccswitch env <name>` for a
-`login` profile requires a captured OAuth token.** Per-shell mode works by
-exporting `CLAUDE_CODE_OAUTH_TOKEN` into the shell; if the profile has no
-captured token, `ccswitch env <name>` throws `Profile '<name>' has no
-captured OAuth token. Run: ccswitch token <name>` regardless of OS. Run
-`ccswitch token <name>` first on any platform to enable per-shell use of a
-login profile.
+`isolate` creates `~/.ccswitch/homes/<name>` and symlinks everything in your
+main Claude config into it (settings, skills, plugins, agents, `CLAUDE.md`,
+projects and history), so the shell behaves exactly like your usual setup.
+Only the login is separate: Claude Code keys its stored credential to the
+config dir, so the isolated dir starts signed out and keeps its own login once
+you sign in. `.credentials.json` and the auth fields of `.claude.json` are
+never shared; the rest of `.claude.json` (MCP servers, onboarding state) is
+copied once.
 
-**Known limitation:** the original design envisioned Windows/Linux login
-profiles being usable per-shell via an isolated, per-profile
-`CLAUDE_CONFIG_DIR` (each with its own `.credentials.json`) *without* needing
-a captured token, since `.credentials.json` moves with `CLAUDE_CONFIG_DIR` on
-those platforms. That path is not implemented in the current build —
-`buildEnvExport` in `src/envexport.ts` has no platform branch and always
-requires `profile.hasToken` plus a stored secret for `type: 'login'`, so
-token capture is required for per-shell login switching everywhere today.
+Running `isolate` again is safe: it links anything new and leaves existing
+files and the stored login alone. `ccswitch remove <name>` deletes the
+isolated dir; the symlinks are removed without touching your main config.
+
+If Claude Code rewrites a shared file such as `settings.json` inside the
+isolated dir, that file becomes a local copy and stops following your main
+config. Delete it and run `ccswitch isolate <name>` to relink it.
+
+### Long-lived tokens (`token`)
+
+Instead of `isolate`, a login profile can use a long-lived token captured
+with `ccswitch token <name>` (wraps `claude setup-token`). `ccswitch env`
+then exports `CLAUDE_CODE_OAUTH_TOKEN`. Tokens last about a year and
+`ccswitch` warns as they age. A login profile with neither an isolated config
+dir nor a token cannot be used per-shell, and `ccswitch env` says so.
 
 ## Development
 

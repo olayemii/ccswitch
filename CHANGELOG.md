@@ -5,6 +5,25 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `ccswitch isolate <name>` gives a login profile its own config dir so
+  `ccuse <name>` switches a single shell using the normal OAuth sign-in, with
+  no `claude setup-token` needed. Settings, skills, plugins, `CLAUDE.md`,
+  projects and history are symlinked from the main config; only the login is
+  separate.
+
+### Changed
+
+- `ccswitch env <name>` for a login profile without a captured token now
+  works when the profile has an isolated config dir, exporting only
+  `CLAUDE_CONFIG_DIR`. Without either, the error points to both `isolate`
+  and `token`.
+- README: replaced the macOS keychain caveat. Current Claude Code stores the
+  login per config dir, so separate logins per shell work on macOS.
+
 ## [0.2.1] - 2026-07-24
 
 ### Fixed
