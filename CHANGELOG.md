@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   projects and history are symlinked from the main config; only the login is
   separate.
 
+- `ccswitch shellinit fish` prints a fish `ccuse` function (fish has no
+  `unset`, so `ccuse --unset` uses `set -e`).
+
 ### Changed
 
 - `ccswitch env <name>` for a login profile without a captured token now

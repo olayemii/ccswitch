@@ -138,7 +138,7 @@ export async function runCli(
           '  ccswitch env <name>        print exports for the current shell (see: ccuse)',
           '  ccswitch list | current    show profiles / the active one',
           '  ccswitch remove <name>     delete a profile, its secret and isolated dir',
-          '  ccswitch shellinit         print the ccuse shell helper',
+          '  ccswitch shellinit [fish]  print the ccuse shell helper (bash/zsh, or fish)',
         ].join('\n') + '\n',
       )
     })
@@ -251,9 +251,32 @@ export async function runCli(
     })
 
   program
-    .command('shellinit')
-    .description('print a shell function (ccuse) for convenience')
-    .action(() => {
+    .command('shellinit [shell]')
+    .description('print the ccuse shell function (bash/zsh by default, or: fish)')
+    .action((shell: string | undefined) => {
+      if (shell === 'fish') {
+        process.stdout.write(
+          [
+            'function ccuse --description "switch Claude Code profile for this shell"',
+            '  if test "$argv[1]" = --unset',
+            '    for v in (ccswitch env --unset | string replace -r "^unset " "")',
+            '      set -e $v',
+            '    end',
+            '    return',
+            '  end',
+            '  set -l out (ccswitch env $argv[1] | string collect); or return 1',
+            '  for v in (ccswitch env --unset | string replace -r "^unset " "")',
+            '    set -e $v',
+            '  end',
+            '  echo $out | source',
+            'end',
+          ].join('\n') + '\n',
+        )
+        return
+      }
+      if (shell !== undefined && !['bash', 'zsh', 'sh'].includes(shell)) {
+        throw new Error(`Unsupported shell '${shell}'. Use: ccswitch shellinit [bash|zsh|fish]`)
+      }
       process.stdout.write(
         [
           'ccuse() {',

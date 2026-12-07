@@ -135,6 +135,12 @@ To avoid typing the `eval "$(...)"` line every time, load the shell function
 eval "$(ccswitch shellinit)"
 ```
 
+For fish, save the fish version as an autoloaded function instead:
+
+```fish
+ccswitch shellinit fish > ~/.config/fish/functions/ccuse.fish
+```
+
 Then switch a shell with:
 
 ```bash

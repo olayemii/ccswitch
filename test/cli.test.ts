@@ -50,6 +50,20 @@ describe('cli read commands', () => {
     expect(out.join('')).toContain('ccuse')
   })
 
+  it('shellinit fish prints a fish ccuse function without unset', async () => {
+    const code = await runCli(['shellinit', 'fish'], { platform: 'darwin' })
+    expect(code).toBe(0)
+    const text = out.join('')
+    expect(text).toContain('function ccuse')
+    expect(text).toContain('set -e $v')
+    expect(text).not.toMatch(/^\s*unset /m)
+  })
+
+  it('shellinit rejects an unknown shell', async () => {
+    const code = await runCli(['shellinit', 'powershell'], { platform: 'linux' })
+    expect(code).toBe(1)
+  })
+
   it('unknown profile switch errors with suggestion', async () => {
     const err: string[] = []
     const origErrWrite = process.stderr.write
