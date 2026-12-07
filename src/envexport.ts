@@ -40,13 +40,15 @@ export function buildEnvExport(profile: Profile, secret: string | null): string 
       lines.push(line('AWS_BEARER_TOKEN_BEDROCK', secret))
       break
     case 'login':
-      if (!profile.hasToken || !secret) {
-        throw new Error(
-          `Profile '${profile.name}' has no captured OAuth token. Run: ccswitch token ${profile.name}`,
-        )
+      if (profile.hasToken && secret) {
+        lines.push(line('CLAUDE_CODE_OAUTH_TOKEN', secret))
+        break
       }
-      lines.push(line('CLAUDE_CODE_OAUTH_TOKEN', secret))
-      break
+      if (profile.configDir) break
+      throw new Error(
+        `Profile '${profile.name}' has no per-shell login yet. Either keep your OAuth login in its own config: ccswitch isolate ${profile.name}\n` +
+          `or capture a long-lived token: ccswitch token ${profile.name}`,
+      )
     case 'custom':
       if (!secret) throw new Error(`No stored token for profile '${profile.name}'.`)
       if (profile.env.ANTHROPIC_BASE_URL) lines.push(line('ANTHROPIC_BASE_URL', profile.env.ANTHROPIC_BASE_URL))

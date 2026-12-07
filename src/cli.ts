@@ -16,6 +16,7 @@ import { isAuthType, type Profile, type Platform } from './types.js'
 import { hashCredential, findDuplicateLoginName } from './fingerprint.js'
 import { runInteractive, run } from './exec.js'
 import { captureLogin } from './loginCapture.js'
+import { isolateLoginProfile } from './isolate.js'
 import { readOAuthAccount, writeOAuthAccount } from './oauthAccount.js'
 import { tokenStaleWarning } from './tokenAge.js'
 import { diagnose, describeActive, type DoctorSnapshot, type ProfileState } from './doctor.js'
@@ -130,13 +131,14 @@ export async function runCli(
           'Common commands:',
           '  ccswitch add               guided setup (login / api-key / bedrock / bedrock-key / custom)',
           '  ccswitch save <name> --type <t>   snapshot current live state into a profile',
+          '  ccswitch isolate <name>    per-shell OAuth login in its own config (login profiles)',
           '  ccswitch token <name>      capture a per-shell OAuth token (login profiles)',
           '  ccswitch refresh <name>    replace a bedrock-key token in place (re-derives expiry)',
           '  ccswitch <name>            switch globally (restart desktop app / IDE)',
           '  ccswitch env <name>        print exports for the current shell (see: ccuse)',
           '  ccswitch list | current    show profiles / the active one',
           '  ccswitch remove <name>     delete a profile, its secret and isolated dir',
-          '  ccswitch shellinit         print the ccuse shell helper',
+          '  ccswitch shellinit [fish]  print the ccuse shell helper (bash/zsh, or fish)',
         ].join('\n') + '\n',
       )
     })
@@ -249,9 +251,32 @@ export async function runCli(
     })
 
   program
-    .command('shellinit')
-    .description('print a shell function (ccuse) for convenience')
-    .action(() => {
+    .command('shellinit [shell]')
+    .description('print the ccuse shell function (bash/zsh by default, or: fish)')
+    .action((shell: string | undefined) => {
+      if (shell === 'fish') {
+        process.stdout.write(
+          [
+            'function ccuse --description "switch Claude Code profile for this shell"',
+            '  if test "$argv[1]" = --unset',
+            '    for v in (ccswitch env --unset | string replace -r "^unset " "")',
+            '      set -e $v',
+            '    end',
+            '    return',
+            '  end',
+            '  set -l out (ccswitch env $argv[1] | string collect); or return 1',
+            '  for v in (ccswitch env --unset | string replace -r "^unset " "")',
+            '    set -e $v',
+            '  end',
+            '  echo $out | source',
+            'end',
+          ].join('\n') + '\n',
+        )
+        return
+      }
+      if (shell !== undefined && !['bash', 'zsh', 'sh'].includes(shell)) {
+        throw new Error(`Unsupported shell '${shell}'. Use: ccswitch shellinit [bash|zsh|fish]`)
+      }
       process.stdout.write(
         [
           'ccuse() {',
@@ -328,6 +353,26 @@ export async function runCli(
       }
       saveProfile(profile, p)
       process.stdout.write(`Saved profile '${name}'.\n`)
+    })
+
+  program
+    .command('isolate <name>')
+    .description('give a login profile its own config dir so ccuse switches one shell with OAuth')
+    .action(async (name: string) => {
+      if (!profileExists(name, p)) throw new Error(`Unknown profile: ${name}. See: ccswitch list`)
+      const profile = loadProfile(name, p)
+      if (profile.type !== 'login') throw new Error(`Profile '${name}' is not a login profile.`)
+      const result = isolateLoginProfile(profile, p)
+      saveProfile({ ...profile, configDir: result.configDir }, p)
+      process.stdout.write(
+        [
+          `Isolated '${name}' in ${result.configDir}`,
+          `Shared ${result.linked.length} items from ${p.claudeConfigDir} (settings, skills, plugins, CLAUDE.md, history); auth stays separate`,
+          'Sign in once in this shell:',
+          `  ccuse ${name} && claude /login`,
+          `After that, ccuse ${name} switches only the current shell.`,
+        ].join('\n') + '\n',
+      )
     })
 
   program
