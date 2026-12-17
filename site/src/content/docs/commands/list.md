@@ -31,4 +31,5 @@ work
 
 ## Related
 
-- [ccswitch doctor](/docs/commands/doctor) — detailed diagnostics for the active profile
+- [ccswitch doctor](/ccswitch/commands/doctor/) — detailed diagnostics for the active profile
+- [ccswitch statusline / prompt](/ccswitch/commands/statusline/) — keep the active account on screen

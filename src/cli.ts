@@ -5,7 +5,8 @@ import { listProfiles, loadProfile, readActive, removeProfile, profileExists, wr
 import { getSecret, deleteSecret } from './secretStore.js'
 import { buildEnvExport, buildEnvUnset, buildShellSwitch, buildShellUnset, type ShellSyntax } from './envexport.js'
 import { shellInitScript, addHookLine, rcFileFor, detectShell, type Shell } from './shellHook.js'
-import { detectShellProfile, isolatedSignedIn, pickerOptions } from './scope.js'
+import { detectShellProfile, isolatedSignedIn, pickerOptions, profileAccount, accountEmail } from './scope.js'
+import { addStatusLine, removeStatusLine, STATUSLINE_COMMAND } from './statusLine.js'
 import { loadSettings, saveSettings, CUSTOM_MODEL_KEYS } from './settings.js'
 import { writeLiveCredential, neutralizeLiveCredential, readLiveCredential, readAuthStatus } from './credentials.js'
 import { buildApiKeyHelperCommand, captureOAuthToken } from './helpers.js'
@@ -132,7 +133,7 @@ export async function runCli(
     }
   }
   // Commands whose output is consumed by a shell or a script must never prompt.
-  const NO_PROMPT_COMMANDS = new Set(['current', 'prompt', 'shellinit', 'setup', 'env', 'help'])
+  const NO_PROMPT_COMMANDS = new Set(['current', 'prompt', 'statusline', 'shellinit', 'setup', 'env', 'help'])
   program.hook('preAction', async (_this, actionCommand) => {
     if (!NO_PROMPT_COMMANDS.has(actionCommand.name())) await offerSetupOnce()
   })
@@ -248,8 +249,52 @@ export async function runCli(
   program
     .command('prompt')
     .description('print the profile this terminal is on, bare, for a shell prompt or status line')
-    .action(() => {
-      process.stdout.write(detectShellProfile(env, listProfiles(p)) ?? readActive(p)?.name ?? '')
+    .option('--account', 'also print the signed-in account of a login profile: name (email)')
+    .action((o: { account?: boolean }) => {
+      const profiles = listProfiles(p)
+      const name = detectShellProfile(env, profiles) ?? readActive(p)?.name ?? ''
+      const prof = o.account ? profiles.find((x) => x.name === name) : undefined
+      const email = prof ? accountEmail(profileAccount(prof)) : null
+      process.stdout.write(email ? `${name} (${email})` : name)
+    })
+
+  program
+    .command('statusline')
+    .description('show the active profile and account in the Claude Code status line')
+    .option('--remove', 'take the ccswitch status line out again')
+    .option('--force', 'replace a status line you already have')
+    .action((o: { remove?: boolean; force?: boolean }) => {
+      // Isolated profiles have their own settings.json, so each one needs it too.
+      const targets = [
+        { label: 'main config', file: p.settingsFile },
+        ...listProfiles(p).filter((x) => x.configDir).map((x) => ({ label: `profile '${x.name}'`, file: path.join(x.configDir!, 'settings.json') })),
+      ]
+      let skipped = false
+      for (const t of targets) {
+        let settings: any
+        try {
+          settings = loadSettings(t.file)
+        } catch {
+          process.stderr.write(`Warning: ${t.file} is not valid JSON; left it alone.\n`)
+          continue
+        }
+        const r = o.remove ? removeStatusLine(settings) : addStatusLine(settings, o.force)
+        if (r.result === 'installed' || r.result === 'removed') saveSettings(t.file, r.settings, nowIso())
+        if (r.result === 'other') skipped = true
+        const what = {
+          installed: 'status line added',
+          present: 'already set up',
+          other: o.remove ? 'has a different status line; left it alone' : 'already has a different status line; left it alone',
+          removed: 'status line removed',
+          absent: 'no status line',
+        }[r.result]
+        process.stdout.write(`${t.label}: ${what}\n`)
+      }
+      if (o.remove) return
+      if (skipped) {
+        process.stdout.write(`To replace it: ccswitch statusline --force   (or add this to your own: ${STATUSLINE_COMMAND})\n`)
+      }
+      process.stdout.write('New Claude Code sessions show the active profile at the bottom.\n')
     })
 
   program

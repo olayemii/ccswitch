@@ -19,6 +19,24 @@ Run `ccswitch` with no arguments to get an interactive menu:
 ccswitch
 ```
 
+The profile in use is marked and the cursor starts on it:
+
+```
+◆  Switch to
+│  ● work (login)  ← active        (me@example.com — Acme)
+│  ○ personal (login)
+│  ○ bedrock-prod (bedrock-key)
+```
+
+When the terminal has its own profile, both are marked: `← active in this terminal` and `← active everywhere else`. Highlighting a login profile shows its signed-in account.
+
+After you pick, it asks whether to switch this terminal only or everywhere.
+
+## Seeing which account is active
+
+- `ccswitch current` prints the profile this terminal is on.
+- `ccswitch statusline` shows the profile and account at the bottom of every Claude Code session — see [ccswitch statusline / prompt](/ccswitch/commands/statusline/).
+
 ## Per-shell switch
 
 To switch only the current terminal (leaving other terminals and the desktop app unchanged):
@@ -36,5 +54,5 @@ ccuse --unset
 ```
 
 :::note
-Per-shell switching requires shell setup — see [Shell setup (ccuse)](/docs/getting-started/shell-setup).
+Per-shell switching requires shell setup — see [Shell setup (ccuse)](/ccswitch/getting-started/shell-setup/).
 :::

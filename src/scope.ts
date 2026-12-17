@@ -29,6 +29,28 @@ export function isolatedSignedIn(configDir: string): boolean {
   }
 }
 
+// The signed-in identity of a login profile (Claude Code's cached
+// `oauthAccount`), or null. An isolated profile is signed in inside its own
+// config dir, so that copy is the current one; otherwise use what was cached
+// on the profile when it was saved or last switched away from.
+export function profileAccount(profile: Profile): unknown | null {
+  if (profile.type !== 'login') return null
+  if (profile.configDir) {
+    try {
+      const own = JSON.parse(readFileSync(path.join(profile.configDir, '.claude.json'), 'utf8')).oauthAccount
+      if (own != null) return own
+    } catch {
+      // not signed in there (or unreadable): fall back to the cached copy
+    }
+  }
+  return profile.oauthAccount ?? null
+}
+
+export function accountEmail(account: unknown): string | null {
+  const email = (account as Record<string, unknown> | null)?.emailAddress
+  return typeof email === 'string' && email !== '' ? email : null
+}
+
 export interface PickerOption { value: string; label: string; hint?: string }
 
 // Options for the interactive picker. The profile in use is marked in the
@@ -46,7 +68,7 @@ export function pickerOptions(
       : split && prof.name === active ? 'active everywhere else'
       : prof.name === active ? 'active'
       : null
-    const account = prof.type === 'login' ? formatAccount(prof.oauthAccount) : null
+    const account = formatAccount(profileAccount(prof))
     return {
       value: prof.name,
       label: `${prof.name} (${prof.type})${mark ? `  ← ${mark}` : ''}`,

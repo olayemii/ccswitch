@@ -11,7 +11,7 @@ ccswitch [name] [--no-check]
 
 ## Description
 
-Switches the active Claude Code profile for the entire machine. Without a name, shows an interactive picker. Patches `settings.json`, applies credentials to the keychain/store, and writes the active-profile pointer.
+Switches the active Claude Code profile for the entire machine. Without a name, shows an interactive picker that marks the profile in use (`← active`), starts the cursor on it, and then asks whether to switch this terminal only or everywhere. Patches `settings.json`, applies credentials to the keychain/store, and writes the active-profile pointer.
 
 After switching, restart the desktop app or IDE — they cache tokens in memory.
 
@@ -38,5 +38,6 @@ ccswitch work --no-check   # skip liveness probe
 
 ## Related
 
-- [ccswitch env / ccuse](/docs/commands/env) — per-shell switching
-- [ccswitch doctor](/docs/commands/doctor) — diagnose active profile
+- [ccswitch env / ccuse](/ccswitch/commands/env/) — per-shell switching
+- [ccswitch doctor](/ccswitch/commands/doctor/) — diagnose active profile
+- [ccswitch statusline / prompt](/ccswitch/commands/statusline/) — keep the active account on screen

@@ -48,4 +48,4 @@ Each finding includes a remediation command.
 
 ## Related
 
-- [Expiry tracking](/docs/concepts/expiry-tracking) — how expiry tracking works
+- [Expiry tracking](/ccswitch/concepts/expiry-tracking/) — how expiry tracking works

@@ -66,6 +66,9 @@ ccswitch list               show profiles; * marks the machine-wide one,
                             [this terminal] the one this terminal is on
 ccswitch current            print the profile this terminal is on
 ccswitch prompt             same, bare (no newline) for prompts/status lines
+ccswitch prompt --account   same, plus the signed-in email: work (me@example.com)
+ccswitch statusline         show the active profile and account at the bottom of
+                            every Claude Code session (--remove to undo)
 ccswitch doctor             diagnose active profile (name, type, config,
                             masked credential, account, token age)
 ccswitch remove <name>      delete a profile (+ its secret and isolated dir)
@@ -180,8 +183,23 @@ PROMPT='${CCSWITCH_PROFILE:+[$CCSWITCH_PROFILE] }'$PROMPT   # zsh, with setopt p
 ```
 
 `ccswitch prompt` prints the effective profile (the terminal's own, else the
-machine-wide one) with no trailing newline, for status lines, e.g. inside a
-Claude Code `statusLine` command: `profile=$(ccswitch prompt)`.
+machine-wide one) with no trailing newline, for status lines. With `--account`
+it adds the signed-in email of a login profile: `work (me@example.com)`.
+
+### Showing the account inside Claude Code
+
+```bash
+ccswitch statusline
+```
+
+Sets Claude Code's `statusLine` to `ccswitch prompt --account`, so every session
+shows which profile and account it is running on. It writes to the main
+`settings.json` and to the one in each isolated profile's config dir, and
+backs each file up first. A status line you already have is left alone: pass
+`--force` to replace it, or call `ccswitch prompt --account` from your own
+script. `ccswitch statusline --remove` takes it out again (only if it is the
+ccswitch one). Run it again after adding a new isolated profile only if that
+profile's config was not copied from one that already had it.
 
 ### Config isolation is per-shell only
 

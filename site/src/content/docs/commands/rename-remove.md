@@ -25,4 +25,4 @@ ccswitch remove work-old
 
 ## Related
 
-- [ccswitch list](/docs/commands/list) — see all profiles
+- [ccswitch list](/ccswitch/commands/list/) — see all profiles
