@@ -1,5 +1,4 @@
 import { join } from 'node:path'
-import { run as realRun } from './exec.js'
 import { resolveLoginKeychain } from './secretStore.js'
 import type { Profile, Platform } from './types.js'
 import type { Paths } from './platform.js'
@@ -26,11 +25,22 @@ export async function buildApiKeyHelperCommand(profile: Profile, plat: Platform,
   return `cat ${singleQuote(file)}`
 }
 
-export async function captureOAuthToken(deps: { run?: typeof realRun } = {}): Promise<string> {
-  const run = deps.run ?? realRun
-  const r = await run('claude', ['setup-token'])
-  if (r.code !== 0) throw new Error(`claude setup-token failed: ${r.stderr.trim() || 'non-zero exit'}`)
-  const token = r.stdout.trim()
-  if (!token) throw new Error('claude setup-token returned no token')
+export interface CaptureOAuthTokenDeps {
+  runInteractive: (cmd: string, args: string[]) => Promise<{ code: number }>
+  promptToken: () => Promise<string | null>
+}
+
+// `claude setup-token` is an interactive TUI: it prints a sign-in URL, may ask
+// for a pasted authorization code, and renders the resulting token on screen.
+// Capturing its stdout (as this used to) hides all of that — the command sits
+// silently with no URL and no way to paste the code — and stdout is a rendered
+// screen, not a bare token. So let it own the terminal, then have the user paste
+// the token it displayed.
+export async function captureOAuthToken(deps: CaptureOAuthTokenDeps): Promise<string> {
+  const { code } = await deps.runInteractive('claude', ['setup-token'])
+  if (code !== 0) throw new Error(`claude setup-token failed (exit ${code})`)
+  // A long token wraps in the terminal, so a paste can carry line breaks/indent.
+  const token = ((await deps.promptToken()) ?? '').replace(/\s+/g, '')
+  if (!token) throw new Error('No token provided — nothing stored.')
   return token
 }
