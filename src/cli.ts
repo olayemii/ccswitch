@@ -5,7 +5,7 @@ import { listProfiles, loadProfile, readActive, removeProfile, profileExists, wr
 import { getSecret, deleteSecret } from './secretStore.js'
 import { buildEnvExport, buildEnvUnset, buildShellSwitch, buildShellUnset, type ShellSyntax } from './envexport.js'
 import { shellInitScript, addHookLine, rcFileFor, detectShell, type Shell } from './shellHook.js'
-import { detectShellProfile, isolatedSignedIn } from './scope.js'
+import { detectShellProfile, isolatedSignedIn, pickerOptions } from './scope.js'
 import { loadSettings, saveSettings, CUSTOM_MODEL_KEYS } from './settings.js'
 import { writeLiveCredential, neutralizeLiveCredential, readLiveCredential, readAuthStatus } from './credentials.js'
 import { buildApiKeyHelperCommand, captureOAuthToken } from './helpers.js'
@@ -703,7 +703,7 @@ export async function runCli(
         if (profiles.length === 0) { process.stdout.write('No profiles. Add one with: ccswitch add\n'); return }
         const picked = await clack.select({
           message: 'Switch to',
-          options: profiles.map((prof) => ({ value: prof.name, label: `${prof.name} (${prof.type})` })),
+          ...pickerOptions(profiles, readActive(p)?.name, detectShellProfile(env, profiles)),
         })
         if (clack.isCancel(picked)) return
         target = picked as string

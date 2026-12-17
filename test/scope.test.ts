@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { detectShellProfile, isolatedSignedIn } from '../src/scope.js'
+import { detectShellProfile, isolatedSignedIn, pickerOptions } from '../src/scope.js'
 import { buildShellSwitch, buildShellUnset } from '../src/envexport.js'
 import { paths } from '../src/platform.js'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -68,5 +68,44 @@ describe('paths with an isolated CLAUDE_CONFIG_DIR', () => {
   it('still honours a CLAUDE_CONFIG_DIR that is not a ccswitch home', () => {
     const p = paths({ HOME: '/h', CLAUDE_CONFIG_DIR: '/custom' }, 'linux')
     expect(p.claudeConfigDir).toBe('/custom')
+  })
+})
+
+describe('pickerOptions', () => {
+  const labels = (active: string | undefined, shell: string | null) =>
+    pickerOptions(profiles, active, shell).options.map((o) => o.label)
+
+  it('marks the machine-wide profile and starts the cursor on it', () => {
+    const r = pickerOptions(profiles, 'home', null)
+    expect(r.options.map((o) => o.label)).toEqual(['home (login)  ← active', 'work (login)'])
+    expect(r.initialValue).toBe('home')
+  })
+  it('marks both when this terminal has its own profile', () => {
+    const r = pickerOptions(profiles, 'home', 'work')
+    expect(r.options.map((o) => o.label)).toEqual([
+      'home (login)  ← active everywhere else',
+      'work (login)  ← active in this terminal',
+    ])
+    expect(r.initialValue).toBe('work')
+  })
+  it('uses the plain mark when the terminal profile is also the machine-wide one', () => {
+    expect(labels('work', 'work')).toEqual(['home (login)', 'work (login)  ← active'])
+  })
+  it('marks nothing when no profile is active', () => {
+    const r = pickerOptions(profiles, undefined, null)
+    expect(r.options.map((o) => o.label)).toEqual(['home (login)', 'work (login)'])
+    expect(r.initialValue).toBeUndefined()
+  })
+  it('ignores an active pointer to a profile that no longer exists', () => {
+    expect(pickerOptions(profiles, 'gone', null).initialValue).toBeUndefined()
+  })
+  it('shows the signed-in account of a login profile as the hint', () => {
+    const withAccount: Profile[] = [
+      { name: 'home', type: 'login', env: {}, oauthAccount: { emailAddress: 'a@b.co', organizationName: 'Acme' } },
+      { name: 'key', type: 'api-key', env: {} },
+    ]
+    const r = pickerOptions(withAccount, 'home', null)
+    expect(r.options[0].hint).toBe('a@b.co — Acme')
+    expect(r.options[1]).not.toHaveProperty('hint')
   })
 })
