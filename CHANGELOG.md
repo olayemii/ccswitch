@@ -5,6 +5,22 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `ccswitch statusline` shows the active profile and account at the bottom of
+  every Claude Code session by setting `statusLine` in the main `settings.json`
+  and in each isolated profile's. An existing status line is left alone unless
+  `--force` is given; `--remove` takes the ccswitch one out again.
+- `ccswitch prompt --account` adds the signed-in email of a login profile:
+  `work (me@example.com)`.
+
+### Changed
+
+- The picker's account hint now also works for isolated login profiles, which
+  are signed in inside their own config dir.
+
 ## [0.3.1] - 2026-12-17
 
 ### Added
