@@ -9,23 +9,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The picker asks where to switch.** Bare `ccswitch` now asks "This terminal
+  only" or "Everywhere" after you pick a profile. `ccswitch <name> --local`
+  does the per-terminal switch directly, and `ccuse <name>` is a shortcut for
+  it. `ccswitch <name>` still switches everywhere, and now says so.
+- `ccswitch setup [shell]` installs the shell integration into your shell
+  profile for zsh, bash or fish. It always starts a new line (appending with
+  `echo … >> ~/.zshrc` could glue the hook onto the previous line and break
+  both), skips if already installed, and repairs a glued hook.
+- **First-run setup offer.** The first interactive run without the shell
+  integration asks whether to install it (default yes). It is never installed
+  silently, a "no" is remembered, and commands whose output is read by a shell
+  or script (`env`, `current`, `prompt`, `shellinit`) never prompt. Choosing a
+  per-terminal switch without the integration offers it again.
+- `ccswitch prompt` prints the profile the terminal is on with no newline, for
+  shell prompts and status lines. Per-terminal switches also export
+  `CCSWITCH_PROFILE`.
+- `ccswitch isolate <name>` offers to run the sign-in straight away
+  (`--no-login` to skip) and explains how to keep other `claude.ai` browser
+  tabs from switching account.
+
 - `ccswitch isolate <name>` gives a login profile its own config dir so
   `ccuse <name>` switches a single shell using the normal OAuth sign-in, with
   no `claude setup-token` needed. Settings, skills, plugins, `CLAUDE.md`,
   projects and history are symlinked from the main config; only the login is
   separate.
 
-- `ccswitch shellinit fish` prints a fish `ccuse` function (fish has no
-  `unset`, so `ccuse --unset` uses `set -e`).
+- fish support: `ccswitch shellinit fish` prints the integration in fish
+  syntax (`set -gx` / `set -e`).
 
 ### Changed
 
+- `ccswitch shellinit` now prints a `ccswitch` wrapper function as well as
+  `ccuse`, which is what lets "This terminal only" change the calling shell.
+  An existing `eval "$(ccswitch shellinit)"` line picks this up automatically.
+  For fish, use `ccswitch setup fish` instead of saving `ccuse.fish`.
+- A per-terminal switch now clears every managed variable before applying the
+  profile, so nothing from the previous per-terminal profile lingers.
+- `ccswitch current` prints the profile the current terminal is on (noting on
+  stderr when that differs from the machine-wide one), and `ccswitch list`
+  marks `[this terminal]`, `[isolated]` and `[isolated, not signed in]`.
+- `ccswitch doctor` warns when the shell integration is not loaded, and shows
+  the terminal's own profile when it has one.
+- Switching a terminal to an isolated login profile that has never been signed
+  in now warns and offers to sign in, where it used to drop you into a
+  logged-out shell silently.
+- A machine-wide switch run from a terminal that is on an isolated profile now
+  acts on the main config. It used to write settings and account state into
+  the isolated copy.
 - `ccswitch env <name>` for a login profile without a captured token now
   works when the profile has an isolated config dir, exporting only
   `CLAUDE_CONFIG_DIR`. Without either, the error points to both `isolate`
   and `token`.
 - README: replaced the macOS keychain caveat. Current Claude Code stores the
   login per config dir, so separate logins per shell work on macOS.
+
+### Fixed
+
+- `ccswitch token <name>` (and the token step of `ccswitch add`) sat silently
+  with no output. `claude setup-token` is an interactive screen that shows a
+  sign-in URL and may ask for a pasted code, but it was run with its output
+  captured, so none of that was visible. It now runs attached to the terminal,
+  and ccswitch asks you to paste the token it prints.
 
 ## [0.2.1] - 2026-07-24
 

@@ -55,7 +55,7 @@ describe('cli read commands', () => {
     expect(code).toBe(0)
     const text = out.join('')
     expect(text).toContain('function ccuse')
-    expect(text).toContain('set -e $v')
+    expect(text).toContain('function ccswitch')
     expect(text).not.toMatch(/^\s*unset /m)
   })
 

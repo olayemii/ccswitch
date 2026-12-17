@@ -36,11 +36,17 @@ Requires Node >= 18.
 ## Commands
 
 ```
-ccswitch                    interactive picker → global switch
-ccswitch <name>             global switch directly
+ccswitch                    interactive picker; asks "this terminal only" or
+                            "everywhere" after you pick a profile
+ccswitch <name>             switch everywhere (machine-wide) directly
+ccswitch <name> --local     switch this terminal only (same as: ccuse <name>)
+ccuse <name>                shortcut: switch this terminal only
+ccuse --unset               put this terminal back on the machine-wide profile
+ccswitch setup [shell]      install the shell integration into your shell
+                            profile (zsh, bash or fish; detected from $SHELL)
+ccswitch shellinit [shell]  print the shell integration (what setup installs)
 ccswitch env <name>         print export statements for the current shell
 ccswitch env --unset        print unset statements to clear this shell
-ccswitch shellinit          print a shell function (ccuse) for convenience
 ccswitch save <name> --type <login|api-key|bedrock|bedrock-key|custom>
                             snapshot current live state into a profile
                             (--type is required; bedrock-key reads
@@ -56,8 +62,10 @@ ccswitch token <name>       capture a long-lived OAuth token (claude setup-token
 ccswitch refresh <name>     replace a bedrock-key profile's bearer token in
                             place and re-derive its expiry (reads --token or
                             $AWS_BEARER_TOKEN_BEDROCK)
-ccswitch list               show profiles, mark the active one, show types
-ccswitch current            print active profile
+ccswitch list               show profiles; * marks the machine-wide one,
+                            [this terminal] the one this terminal is on
+ccswitch current            print the profile this terminal is on
+ccswitch prompt             same, bare (no newline) for prompts/status lines
 ccswitch doctor             diagnose active profile (name, type, config,
                             masked credential, account, token age)
 ccswitch remove <name>      delete a profile (+ its secret and isolated dir)
@@ -126,26 +134,54 @@ windows. To clear a shell's overrides:
 eval "$(ccswitch env --unset)"
 ```
 
-### `ccuse` helper
+### Shell integration (`setup`, `ccuse`)
 
-To avoid typing the `eval "$(...)"` line every time, load the shell function
-`ccswitch shellinit` prints, e.g. add this to your shell profile:
-
-```bash
-eval "$(ccswitch shellinit)"
-```
-
-For fish, save the fish version as an autoloaded function instead:
-
-```fish
-ccswitch shellinit fish > ~/.config/fish/functions/ccuse.fish
-```
-
-Then switch a shell with:
+A program cannot change the environment of the terminal that launched it, so
+switching a single terminal needs a small shell function. Install it once:
 
 ```bash
-ccuse <name>
+ccswitch setup        # detects zsh / bash / fish from $SHELL
 ```
+
+`setup` adds one line to your shell profile (`~/.zshrc`, `~/.bash_profile` or
+`~/.bashrc`, or `~/.config/fish/conf.d/ccswitch.fish`), always on its own
+line, and does nothing if it is already there. Open a new terminal afterwards.
+`ccswitch doctor` warns when the integration is not loaded.
+
+You do not have to remember this step: the first time you run ccswitch
+interactively without the integration, it offers to install it. It never edits
+your shell profile without asking, and if you say no it will not ask again
+(run `ccswitch setup` whenever you change your mind).
+
+With it loaded:
+
+```bash
+ccswitch              # pick a profile, then "This terminal only" or "Everywhere"
+ccuse <name>          # shortcut for: ccswitch <name> --local
+ccuse --unset         # back to the machine-wide profile
+```
+
+`ccswitch <name>` (no flag) switches everywhere, as before, and says so. If the
+terminal you run it in had its own profile, that override is dropped so
+"everywhere" includes it.
+
+`ccswitch current` prints the profile the current terminal is actually on, and
+notes on stderr when that differs from the machine-wide one. `ccswitch list`
+marks the machine-wide profile with `*` and the terminal's own with
+`[this terminal]`.
+
+### Showing the profile in your prompt
+
+A per-terminal switch exports `CCSWITCH_PROFILE`, which is the cheapest thing
+to show in a shell prompt:
+
+```bash
+PROMPT='${CCSWITCH_PROFILE:+[$CCSWITCH_PROFILE] }'$PROMPT   # zsh, with setopt prompt_subst
+```
+
+`ccswitch prompt` prints the effective profile (the terminal's own, else the
+machine-wide one) with no trailing newline, for status lines, e.g. inside a
+Claude Code `statusLine` command: `profile=$(ccswitch prompt)`.
 
 ### Config isolation is per-shell only
 
@@ -259,10 +295,16 @@ A `login` profile can run in one shell while other shells and the desktop app
 stay on a different account, using your normal OAuth sign-in:
 
 ```bash
-ccswitch isolate work          # once: give the profile its own config dir
-ccuse work && claude /login    # once: sign in to that account in this shell
+ccswitch isolate work          # once: own config dir, then offers to sign in
 ccuse work                     # from then on: switch only this shell
 ```
+
+`isolate` offers to run the sign-in for you (skip with `--no-login`). The
+sign-in page opens in your default browser and signs every `claude.ai` tab in
+that browser profile into the account you authorise; to avoid that, copy the
+URL (press `c`) into a private window or another browser profile. If you
+`ccuse` an isolated profile that has not been signed in yet, ccswitch says so
+and offers to sign in; `ccswitch list` shows it as `[isolated, not signed in]`.
 
 `isolate` creates `~/.ccswitch/homes/<name>` and symlinks everything in your
 main Claude config into it (settings, skills, plugins, agents, `CLAUDE.md`,
