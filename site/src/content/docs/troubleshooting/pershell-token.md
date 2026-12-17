@@ -27,4 +27,4 @@ This runs `claude setup-token` interactively and stores the result. After this, 
 
 ## See also
 
-- [macOS keychain caveat](/docs/concepts/macos-keychain) — why this is needed
+- [macOS keychain caveat](/ccswitch/concepts/macos-keychain/) — why this is needed

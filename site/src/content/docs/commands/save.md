@@ -43,4 +43,4 @@ ccswitch save personal --type login --force
 
 ## Related
 
-- [ccswitch add](/docs/commands/add) — interactive guided setup
+- [ccswitch add](/ccswitch/commands/add/) — interactive guided setup

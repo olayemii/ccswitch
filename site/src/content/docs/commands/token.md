@@ -31,5 +31,5 @@ ccuse personal
 
 ## Related
 
-- [Per-shell login token](/docs/troubleshooting/pershell-token) — troubleshooting
-- [macOS keychain caveat](/docs/concepts/macos-keychain) — why the keychain can't be shared
+- [Per-shell login token](/ccswitch/troubleshooting/pershell-token/) — troubleshooting
+- [macOS keychain caveat](/ccswitch/concepts/macos-keychain/) — why the keychain can't be shared

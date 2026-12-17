@@ -32,7 +32,7 @@ ccswitch token personal    # one-time capture
 ccuse personal             # now works in this shell
 ```
 
-See [macOS keychain caveat](/docs/concepts/macos-keychain) for why.
+See [macOS keychain caveat](/ccswitch/concepts/macos-keychain/) for why.
 
 ## What gets stored
 

@@ -47,5 +47,5 @@ ccuse --unset                    # same as the unset line above
 
 ## Related
 
-- [Shell setup (ccuse)](/docs/getting-started/shell-setup) — how to set up `ccuse`
-- [ccswitch](/docs/commands/ccswitch) — global switching
+- [Shell setup (ccuse)](/ccswitch/getting-started/shell-setup/) — how to set up `ccuse`
+- [ccswitch](/ccswitch/commands/ccswitch/) — global switching

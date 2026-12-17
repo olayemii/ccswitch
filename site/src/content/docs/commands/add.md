@@ -33,5 +33,5 @@ ccswitch add
 
 ## Related
 
-- [ccswitch save](/docs/commands/save) — snapshot current state instead of interactive setup
-- [Auth Types](/docs/auth-types/login) — understand the different auth types
+- [ccswitch save](/ccswitch/commands/save/) — snapshot current state instead of interactive setup
+- [Auth Types](/ccswitch/auth-types/login/) — understand the different auth types

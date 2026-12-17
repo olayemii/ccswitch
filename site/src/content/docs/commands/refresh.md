@@ -36,5 +36,5 @@ ccswitch refresh bedrock-prod --token bedrock-api-key-...
 
 ## Related
 
-- [Expiry tracking](/docs/concepts/expiry-tracking) — how expiry is derived and tracked
-- [Bedrock token expired](/docs/troubleshooting/bedrock-expired) — troubleshooting
+- [Expiry tracking](/ccswitch/concepts/expiry-tracking/) — how expiry is derived and tracked
+- [Bedrock token expired](/ccswitch/troubleshooting/bedrock-expired/) — troubleshooting
