@@ -128,7 +128,7 @@ export function diagnose(snap: DoctorSnapshot): Finding[] {
 
 // Read email/org defensively from the cached oauthAccount (typed unknown).
 // Returns a display string like "email — org", "email", or null when absent.
-function formatAccount(account: unknown): string | null {
+export function formatAccount(account: unknown): string | null {
   if (account == null || typeof account !== 'object') return null
   const email = (account as Record<string, unknown>).emailAddress
   if (typeof email !== 'string' || email === '') return null
