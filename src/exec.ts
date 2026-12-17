@@ -19,11 +19,11 @@ export function run(
 export function runInteractive(
   cmd: string,
   args: string[],
-  deps: { spawn?: typeof realSpawn } = {},
+  deps: { spawn?: typeof realSpawn; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ code: number }> {
   const spawn = deps.spawn ?? realSpawn
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { stdio: 'inherit' })
+    const child = spawn(cmd, args, { stdio: 'inherit', ...(deps.env ? { env: deps.env } : {}) })
     child.on('close', (code) => resolve({ code: code ?? 0 }))
     child.on('error', () => resolve({ code: 1 }))
   })

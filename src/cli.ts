@@ -3,12 +3,14 @@ import path from 'node:path'
 import { getPlatform, paths } from './platform.js'
 import { listProfiles, loadProfile, readActive, removeProfile, profileExists, writeActive, assertValidProfileName } from './profiles.js'
 import { getSecret, deleteSecret } from './secretStore.js'
-import { buildEnvExport, buildEnvUnset } from './envexport.js'
+import { buildEnvExport, buildEnvUnset, buildShellSwitch, buildShellUnset, type ShellSyntax } from './envexport.js'
+import { shellInitScript, addHookLine, rcFileFor, detectShell, type Shell } from './shellHook.js'
+import { detectShellProfile, isolatedSignedIn } from './scope.js'
 import { loadSettings, saveSettings, CUSTOM_MODEL_KEYS } from './settings.js'
 import { writeLiveCredential, neutralizeLiveCredential, readLiveCredential, readAuthStatus } from './credentials.js'
 import { buildApiKeyHelperCommand, captureOAuthToken } from './helpers.js'
 import { globalSwitch } from './switch.js'
-import { rmSync, existsSync, mkdirSync, cpSync, renameSync } from 'node:fs'
+import { rmSync, existsSync, mkdirSync, cpSync, renameSync, readFileSync, writeFileSync } from 'node:fs'
 import * as clack from '@clack/prompts'
 import { setSecret } from './secretStore.js'
 import { saveProfile } from './profiles.js'
@@ -16,6 +18,7 @@ import { isAuthType, type Profile, type Platform } from './types.js'
 import { hashCredential, findDuplicateLoginName } from './fingerprint.js'
 import { runInteractive, run } from './exec.js'
 import { captureLogin } from './loginCapture.js'
+import { isolateLoginProfile } from './isolate.js'
 import { readOAuthAccount, writeOAuthAccount } from './oauthAccount.js'
 import { tokenStaleWarning } from './tokenAge.js'
 import { diagnose, describeActive, type DoctorSnapshot, type ProfileState } from './doctor.js'
@@ -66,13 +69,140 @@ export function parseModelOverrides(input: string): Record<string, string> {
 
 export async function runCli(
   argv: string[],
-  opts: { platform?: Platform; env?: NodeJS.ProcessEnv } = {},
+  opts: { platform?: Platform; env?: NodeJS.ProcessEnv; interactive?: boolean; confirm?: (message: string) => Promise<boolean> } = {},
 ): Promise<number> {
   const program = new Command()
-  program.name('ccswitch').version(VERSION).exitOverride()
+  // Positional options: `ccswitch env --unset` must reach the env subcommand,
+  // not the top-level `--unset` (used with --local).
+  program.name('ccswitch').version(VERSION).exitOverride().enablePositionalOptions()
   const plat = opts.platform ?? getPlatform()
   const env = opts.env ?? process.env
   const p = paths(env, plat)
+  // Prompts are only offered on a real terminal; scripts and tests get the
+  // non-interactive behaviour (warn and carry on) instead of hanging.
+  const interactive = opts.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY)
+
+  // Set by the ccswitch shell function (see shellHook.ts). Anything written to
+  // this file is sourced by the calling shell once we exit — the only way a
+  // child process can change its parent terminal's environment.
+  const hookFile = env.CCSWITCH_SHELL_HOOK || null
+  const syntax: ShellSyntax = env.CCSWITCH_SHELL_SYNTAX === 'fish' ? 'fish' : 'posix'
+  const writeHook = (script: string) => {
+    if (hookFile) writeFileSync(hookFile, script + '\n', { encoding: 'utf8', mode: 0o600 })
+  }
+  const confirm = opts.confirm ?? (async (message: string) => (await clack.confirm({ message, initialValue: true })) === true)
+
+  // Install the shell integration into the user's shell profile. Returns what
+  // happened so callers can word their own follow-up.
+  const installIntegration = (shellArg?: string): { status: 'installed' | 'present'; file: string } => {
+    const shell = (shellArg ?? detectShell(env)) as Shell | null
+    if (shell !== 'bash' && shell !== 'zsh' && shell !== 'fish') {
+      throw new Error(`Could not tell which shell to set up${shellArg ? ` ('${shellArg}')` : ''}. Run: ccswitch setup bash | zsh | fish`)
+    }
+    const file = rcFileFor(shell, env, plat)
+    const before = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    const after = addHookLine(before, shell)
+    if (after === null) return { status: 'present', file }
+    mkdirSync(path.dirname(file), { recursive: true })
+    if (before !== '') writeFileSync(`${file}.ccswitch-backup`, before, 'utf8')
+    writeFileSync(file, after, 'utf8')
+    return { status: 'installed', file }
+  }
+  const integrationInRc = (): boolean => {
+    const shell = detectShell(env)
+    if (!shell) return false
+    const file = rcFileFor(shell, env, plat)
+    return existsSync(file) && addHookLine(readFileSync(file, 'utf8'), shell) === null
+  }
+  const declinedFile = path.join(p.ccswitchDir, 'setup-declined')
+
+  // First interactive run without the integration: offer to install it. It is
+  // never installed silently (it edits the user's shell profile), and a "no"
+  // is remembered so this asks once, not every run.
+  const offerSetupOnce = async (): Promise<void> => {
+    if (!interactive || hookFile || !detectShell(env) || existsSync(declinedFile) || integrationInRc()) return
+    const yes = await confirm('Set up the ccswitch shell integration now? It lets you switch a single terminal (ccuse) and adds one line to your shell profile.')
+    if (yes) {
+      const r = installIntegration()
+      process.stdout.write(`Added to ${r.file}. Open a new terminal to start using ccuse.\n\n`)
+    } else {
+      mkdirSync(p.ccswitchDir, { recursive: true })
+      writeFileSync(declinedFile, '', 'utf8')
+      process.stdout.write('Skipped. You can do it any time with: ccswitch setup\n\n')
+    }
+  }
+  // Commands whose output is consumed by a shell or a script must never prompt.
+  const NO_PROMPT_COMMANDS = new Set(['current', 'prompt', 'shellinit', 'setup', 'env', 'help'])
+  program.hook('preAction', async (_this, actionCommand) => {
+    if (!NO_PROMPT_COMMANDS.has(actionCommand.name())) await offerSetupOnce()
+  })
+
+  const NO_HOOK_HELP =
+    'Switching a single terminal needs the ccswitch shell integration, which is not loaded here.\n' +
+    'Install it once with: ccswitch setup   (then open a new terminal)'
+
+  const PRIVATE_WINDOW_TIP =
+    'Tip: the sign-in page opens in your default browser and signs every claude.ai tab there into this account. ' +
+    'To avoid that, copy the sign-in URL (press c) and open it in a private window or another browser profile.'
+
+  // Sign in to an isolated profile's own config dir, leaving the main login untouched.
+  const loginIsolated = async (configDir: string): Promise<boolean> => {
+    process.stdout.write(PRIVATE_WINDOW_TIP + '\n')
+    const { code } = await runInteractive('claude', ['auth', 'login'], { env: { ...env, CLAUDE_CONFIG_DIR: configDir } })
+    return code === 0 && isolatedSignedIn(configDir)
+  }
+
+  // Move only the calling terminal onto a profile.
+  const localSwitch = async (profile: Profile): Promise<void> => {
+    if (!hookFile) {
+      // Asked for explicitly, so offer even if the first-run offer was declined.
+      if (interactive && detectShell(env) && !integrationInRc()) {
+        if (await confirm('Switching one terminal needs the ccswitch shell integration. Set it up now?')) {
+          const r = installIntegration()
+          throw new Error(`Added the shell integration to ${r.file}. Open a new terminal, then run: ccuse ${profile.name}`)
+        }
+      } else if (integrationInRc()) {
+        throw new Error(`The shell integration is installed but not loaded in this terminal. Open a new terminal, then run: ccuse ${profile.name}`)
+      }
+      throw new Error(`${NO_HOOK_HELP}\nOne-off alternative: eval "$(ccswitch env ${profile.name})"`)
+    }
+    const expiredMsg = bedrockExpiredMessage(profile, new Date())
+    if (expiredMsg) throw new Error(expiredMsg)
+    const expiringMsg = bedrockExpiringWarning(profile, new Date())
+    if (expiringMsg) process.stderr.write(`Warning: ${expiringMsg}\n`)
+    const secret = await getSecret(profile.name, plat, p, { slot: profile.type === 'login' ? 'token' : 'secret' })
+    const stale = tokenStaleWarning(profile, new Date())
+    if (stale) process.stderr.write(`Warning: ${stale}\n`)
+    const script = buildShellSwitch(profile, secret, syntax)
+
+    // An isolated login profile without a captured token relies on the login
+    // stored in its own config dir. If nobody has signed in there yet, the
+    // terminal would silently end up logged out.
+    const usesIsolatedLogin = profile.type === 'login' && profile.configDir && !(profile.hasToken && secret)
+    if (usesIsolatedLogin && !isolatedSignedIn(profile.configDir!)) {
+      let signedIn = false
+      if (interactive) {
+        const go = await clack.confirm({ message: `'${profile.name}' is not signed in yet in its own config. Sign in now?`, initialValue: true })
+        if (go === true) signedIn = await loginIsolated(profile.configDir!)
+      }
+      if (!signedIn) {
+        process.stderr.write(
+          `Warning: profile '${profile.name}' is not signed in yet in its isolated config. ` +
+          `Run 'claude /login' in this terminal after switching (or: ccswitch isolate ${profile.name}).\n`,
+        )
+      }
+    }
+    writeHook(script)
+    process.stdout.write(`This terminal is now on '${profile.name}'. Other terminals are unchanged.\n`)
+  }
+
+  const tokenCaptureDeps = {
+    runInteractive: (cmd: string, args: string[]) => runInteractive(cmd, args),
+    promptToken: async () => {
+      const pasted = await clack.password({ message: 'Paste the token that claude setup-token printed above' })
+      return clack.isCancel(pasted) ? null : (pasted as string)
+    },
+  }
 
   program
     .command('list')
@@ -81,13 +211,21 @@ export async function runCli(
       const active = readActive(p)?.name
       const profiles = listProfiles(p)
       if (profiles.length === 0) { process.stdout.write('No profiles. Add one with: ccswitch add\n'); return }
+      const shellProfile = detectShellProfile(env, profiles)
       const now = new Date()
       for (const prof of profiles) {
         const mark = prof.name === active ? '* ' : '  '
         const stale = tokenStaleWarning(prof, now) ? '  [stale token]' : ''
         const exp = describeBedrockExpiry(prof, now)
         const expBadge = exp ? `  [expires ${exp}]` : ''
-        process.stdout.write(`${mark}${prof.name} (${prof.type})${stale}${expBadge}\n`)
+        const here = prof.name === shellProfile ? '  [this terminal]' : ''
+        const iso = !prof.configDir ? ''
+          : prof.type === 'login' && !prof.hasToken && !isolatedSignedIn(prof.configDir) ? '  [isolated, not signed in]'
+          : '  [isolated]'
+        process.stdout.write(`${mark}${prof.name} (${prof.type})${here}${iso}${stale}${expBadge}\n`)
+      }
+      if (shellProfile && shellProfile !== active) {
+        process.stderr.write(`* = every terminal (machine-wide)   [this terminal] = this terminal only\n`)
       }
       for (const prof of profiles) {
         const w = tokenStaleWarning(prof, now)
@@ -97,10 +235,37 @@ export async function runCli(
 
   program
     .command('current')
-    .description('print active profile')
+    .description('print the profile this terminal is on')
     .action(() => {
-      const active = readActive(p)
-      process.stdout.write((active?.name ?? '(none)') + '\n')
+      const active = readActive(p)?.name
+      const here = detectShellProfile(env, listProfiles(p))
+      process.stdout.write((here ?? active ?? '(none)') + '\n')
+      if (here && here !== active) {
+        process.stderr.write(`(this terminal only; every other terminal is on: ${active ?? '(none)'})\n`)
+      }
+    })
+
+  program
+    .command('prompt')
+    .description('print the profile this terminal is on, bare, for a shell prompt or status line')
+    .action(() => {
+      process.stdout.write(detectShellProfile(env, listProfiles(p)) ?? readActive(p)?.name ?? '')
+    })
+
+  program
+    .command('setup [shell]')
+    .description('install the shell integration (ccswitch/ccuse functions) into your shell profile')
+    .action((shellArg: string | undefined) => {
+      const r = installIntegration(shellArg)
+      if (r.status === 'present') {
+        process.stdout.write(`Shell integration is already in ${r.file}. Open a new terminal if ccuse is not available yet.\n`)
+        return
+      }
+      if (existsSync(declinedFile)) rmSync(declinedFile)
+      process.stdout.write(
+        `Added the ccswitch shell integration to ${r.file}` + (existsSync(`${r.file}.ccswitch-backup`) ? ` (previous copy: ${r.file}.ccswitch-backup)` : '') + '.\n' +
+        `Open a new terminal, or run: source ${r.file}\n`,
+      )
     })
 
   program
@@ -130,13 +295,19 @@ export async function runCli(
           'Common commands:',
           '  ccswitch add               guided setup (login / api-key / bedrock / bedrock-key / custom)',
           '  ccswitch save <name> --type <t>   snapshot current live state into a profile',
+          '  ccswitch isolate <name>    per-shell OAuth login in its own config (login profiles)',
           '  ccswitch token <name>      capture a per-shell OAuth token (login profiles)',
           '  ccswitch refresh <name>    replace a bedrock-key token in place (re-derives expiry)',
-          '  ccswitch <name>            switch globally (restart desktop app / IDE)',
-          '  ccswitch env <name>        print exports for the current shell (see: ccuse)',
-          '  ccswitch list | current    show profiles / the active one',
+          '  ccswitch                   pick a profile, then: this terminal only, or everywhere',
+          '  ccswitch <name>            switch everywhere (restart desktop app / IDE)',
+          '  ccuse <name>               switch this terminal only (ccswitch <name> --local)',
+          '  ccuse --unset              put this terminal back on the machine-wide profile',
+          '  ccswitch setup             install the shell integration ccuse needs',
+          '  ccswitch env <name>        print exports for the current shell',
+          '  ccswitch list | current    show profiles / the one this terminal is on',
+          '  ccswitch prompt            bare profile name for a prompt or status line',
           '  ccswitch remove <name>     delete a profile, its secret and isolated dir',
-          '  ccswitch shellinit         print the ccuse shell helper',
+          '  ccswitch shellinit [fish]  print the shell integration (what setup installs)',
         ].join('\n') + '\n',
       )
     })
@@ -234,6 +405,7 @@ export async function runCli(
         liveCredentialPresent: (await readLiveCredential(plat, p)) !== null,
         profileStates,
         now: new Date(),
+        shellIntegration: hookFile !== null,
       }
       const findings = diagnose(snap)
       const icon = { ok: '✓', warn: '!', error: '✗' } as const
@@ -241,6 +413,10 @@ export async function runCli(
 
       process.stdout.write('\n')
       for (const line of describeActive(snap)) process.stdout.write(`${line}\n`)
+      const here = detectShellProfile(env, profiles)
+      if (here && here !== activeName) {
+        process.stdout.write(`\nThis terminal only: ${here} (overrides the machine-wide profile above in this terminal)\n`)
+      }
 
       const errors = findings.filter((f) => f.level === 'error').length
       const warnCount = findings.filter((f) => f.level === 'warn').length
@@ -249,17 +425,13 @@ export async function runCli(
     })
 
   program
-    .command('shellinit')
-    .description('print a shell function (ccuse) for convenience')
-    .action(() => {
-      process.stdout.write(
-        [
-          'ccuse() {',
-          '  if [ "$1" = "--unset" ]; then eval "$(ccswitch env --unset)"; return; fi',
-          '  eval "$(ccswitch env "$1")"',
-          '}',
-        ].join('\n') + '\n',
-      )
+    .command('shellinit [shell]')
+    .description('print the shell integration: ccswitch and ccuse functions (bash/zsh by default, or: fish)')
+    .action((shell: string | undefined) => {
+      if (shell !== undefined && !['bash', 'zsh', 'sh', 'fish'].includes(shell)) {
+        throw new Error(`Unsupported shell '${shell}'. Use: ccswitch shellinit [bash|zsh|fish]`)
+      }
+      process.stdout.write(shellInitScript(shell === 'fish' ? 'fish' : 'zsh'))
     })
 
   program
@@ -331,13 +503,50 @@ export async function runCli(
     })
 
   program
+    .command('isolate <name>')
+    .description('give a login profile its own config dir so ccuse switches one shell with OAuth')
+    .option('--no-login', 'do not offer to sign in right away')
+    .action(async (name: string, iopts: { login: boolean }) => {
+      if (!profileExists(name, p)) throw new Error(`Unknown profile: ${name}. See: ccswitch list`)
+      const profile = loadProfile(name, p)
+      if (profile.type !== 'login') throw new Error(`Profile '${name}' is not a login profile.`)
+      const result = isolateLoginProfile(profile, p)
+      saveProfile({ ...profile, configDir: result.configDir }, p)
+      process.stdout.write(
+        [
+          `Isolated '${name}' in ${result.configDir}`,
+          `Shared ${result.linked.length} items from ${p.claudeConfigDir} (settings, skills, plugins, CLAUDE.md, history); auth stays separate`,
+        ].join('\n') + '\n',
+      )
+      if (isolatedSignedIn(result.configDir)) {
+        process.stdout.write(`Already signed in there. Switch a terminal with: ccuse ${name}\n`)
+        return
+      }
+      if (interactive && iopts.login !== false) {
+        const go = await clack.confirm({ message: `Sign in to '${name}' now?`, initialValue: true })
+        if (go === true && await loginIsolated(result.configDir)) {
+          process.stdout.write(`Signed in. Switch a terminal with: ccuse ${name}\n`)
+          return
+        }
+      }
+      process.stdout.write(
+        [
+          'Not signed in yet. To finish, run this in a terminal:',
+          `  ccswitch isolate ${name}`,
+          `(or: ccuse ${name} && claude /login)`,
+          PRIVATE_WINDOW_TIP,
+        ].join('\n') + '\n',
+      )
+    })
+
+  program
     .command('token <name>')
     .description('capture a long-lived OAuth token for a login profile')
     .action(async (name: string) => {
       if (!profileExists(name, p)) throw new Error(`Unknown profile: ${name}. See: ccswitch list`)
       const profile = loadProfile(name, p)
       if (profile.type !== 'login') throw new Error(`Profile '${name}' is not a login profile.`)
-      const token = await captureOAuthToken()
+      const token = await captureOAuthToken(tokenCaptureDeps)
       await setSecret(name, token, plat, p, { slot: 'token' })
       saveProfile({ ...profile, hasToken: true, tokenCapturedAt: new Date().toISOString() }, p)
       process.stdout.write(`Captured OAuth token for '${name}'. Per-shell login now works.\n`)
@@ -438,7 +647,7 @@ export async function runCli(
             const wantToken = await clack.confirm({ message: 'Capture OAuth token for per-shell use?', initialValue: false })
             if (wantToken === true) {
               try {
-                const token = await captureOAuthToken()
+                const token = await captureOAuthToken(tokenCaptureDeps)
                 await setSecret(name, token, plat, p, { slot: 'token' })
                 profile.hasToken = true
                 profile.tokenCapturedAt = new Date().toISOString()
@@ -474,9 +683,20 @@ export async function runCli(
 
   // Bare name → global switch (default command).
   program
-    .argument('[name]', 'profile to switch to globally')
+    .argument('[name]', 'profile to switch to (asks for one, and for the scope, when omitted)')
     .option('--no-check', 'skip the automatic credential liveness probe (Bedrock SigV4 / Anthropic API key)')
-    .action(async (name: string | undefined, opts: { check: boolean }) => {
+    .option('--local', 'switch this terminal only (what ccuse does)')
+    .option('--global', 'switch every terminal, the desktop app and IDEs')
+    .option('--unset', 'with --local: put this terminal back on the machine-wide profile')
+    .action(async (name: string | undefined, opts: { check: boolean; local?: boolean; global?: boolean; unset?: boolean }) => {
+      if (opts.local && opts.global) throw new Error('Use either --local or --global, not both.')
+      if (name === undefined && opts.local && opts.unset) {
+        if (!hookFile) throw new Error(`${NO_HOOK_HELP}\nOne-off alternative: eval "$(ccswitch env --unset)"`)
+        writeHook(buildShellUnset(syntax))
+        process.stdout.write(`This terminal now follows the machine-wide profile (${readActive(p)?.name ?? 'none'}).\n`)
+        return
+      }
+      const asked = !name
       let target = name
       if (!target) {
         const profiles = listProfiles(p)
@@ -490,6 +710,23 @@ export async function runCli(
       }
       if (!profileExists(target, p)) throw new Error(`Unknown profile: ${target}. See: ccswitch list`)
       const profile = loadProfile(target, p)
+
+      // Scope: flags win. A profile picked from the menu asks; a profile named
+      // on the command line keeps its long-standing meaning (machine-wide).
+      let local = opts.local === true
+      if (!opts.local && !opts.global && asked) {
+        const scope = await clack.select({
+          message: `Switch to '${target}' where?`,
+          options: [
+            { value: 'local', label: 'This terminal only', hint: hookFile ? 'other terminals keep their account' : 'needs: ccswitch setup' },
+            { value: 'global', label: 'Everywhere', hint: 'every terminal, desktop app and IDE' },
+          ],
+        })
+        if (clack.isCancel(scope)) return
+        local = scope === 'local'
+      }
+      if (local) { await localSwitch(profile); return }
+
       const expiredMsg = bedrockExpiredMessage(profile, new Date())
       if (expiredMsg) throw new Error(expiredMsg)
       const expiringMsg = bedrockExpiringWarning(profile, new Date())
@@ -503,7 +740,15 @@ export async function runCli(
         loadProfile, readLiveCredential, setSecret,
         readOAuthAccount, writeOAuthAccount, saveProfile,
       })
-      process.stdout.write(`Switched to '${target}'. Restart desktop app / IDE to pick up the change.\n`)
+      process.stdout.write(
+        `Switched every terminal to '${target}' (machine-wide). Restart desktop app / IDE to pick up the change.\n` +
+        `For just one terminal next time: ccuse ${target}\n`,
+      )
+      // "Everywhere" includes this terminal: drop any per-terminal override it had.
+      if (hookFile && detectShellProfile(env, listProfiles(p)) !== null) {
+        writeHook(buildShellUnset(syntax))
+        process.stdout.write('This terminal had its own profile; it now follows the machine-wide one too.\n')
+      }
       if (result.warning) {
         process.stderr.write(`\nWarning: ${result.warning}\n`)
       }

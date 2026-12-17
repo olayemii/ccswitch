@@ -32,15 +32,22 @@ function homeDir(env: NodeJS.ProcessEnv, plat: Platform): string {
 export function paths(env: NodeJS.ProcessEnv = process.env, plat: Platform = getPlatform()): Paths {
   const home = homeDir(env, plat)
   const ccswitchDir = path.join(home, '.ccswitch')
-  const claudeConfigDir = env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude')
+  // A terminal switched per-shell onto an isolated profile has CLAUDE_CONFIG_DIR
+  // pointing inside ~/.ccswitch/homes. That is never the machine's main config:
+  // a machine-wide switch run from such a terminal must still act on the real
+  // one, not write settings and account state into the isolated copy.
+  const homesDir = path.join(ccswitchDir, 'homes')
+  const envDir = env.CLAUDE_CONFIG_DIR
+  const override = envDir && !path.resolve(envDir).startsWith(homesDir + path.sep) ? envDir : undefined
+  const claudeConfigDir = override ?? path.join(home, '.claude')
   // .claude.json is Claude Code's global state file — a sibling of ~/.claude,
   // not inside it. It moves alongside CLAUDE_CONFIG_DIR when set.
-  const claudeJsonDir = env.CLAUDE_CONFIG_DIR ?? home
+  const claudeJsonDir = override ?? home
   return {
     ccswitchDir,
     profilesDir: path.join(ccswitchDir, 'profiles'),
     secretsDir: path.join(ccswitchDir, 'secrets'),
-    homesDir: path.join(ccswitchDir, 'homes'),
+    homesDir,
     activeFile: path.join(ccswitchDir, 'active.json'),
     claudeConfigDir,
     settingsFile: path.join(claudeConfigDir, 'settings.json'),

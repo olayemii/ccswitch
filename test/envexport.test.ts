@@ -56,8 +56,19 @@ describe('buildEnvExport', () => {
     expect(out).toBe("export CLAUDE_CODE_OAUTH_TOKEN='oauth-xyz'")
   })
 
-  it('login without token throws pointing to ccswitch token', () => {
+  it('login without token or config dir throws pointing to isolate and token', () => {
+    expect(() => buildEnvExport({ name: 'l', type: 'login', env: {} }, null)).toThrow(/ccswitch isolate l/)
     expect(() => buildEnvExport({ name: 'l', type: 'login', env: {} }, null)).toThrow(/ccswitch token l/)
+  })
+
+  it('login with an isolated config dir and no token exports only CLAUDE_CONFIG_DIR', () => {
+    const out = buildEnvExport({ name: 'l', type: 'login', env: {}, configDir: '/h/.ccswitch/homes/l' }, null)
+    expect(out).toBe("export CLAUDE_CONFIG_DIR='/h/.ccswitch/homes/l'")
+  })
+
+  it('login with token and config dir exports both', () => {
+    const out = buildEnvExport({ name: 'l', type: 'login', env: {}, hasToken: true, configDir: '/h/l' }, 'tok')
+    expect(out).toBe("export CLAUDE_CODE_OAUTH_TOKEN='tok'\nexport CLAUDE_CONFIG_DIR='/h/l'")
   })
 
   it('adds CLAUDE_CONFIG_DIR when configDir set', () => {

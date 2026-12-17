@@ -1,37 +1,41 @@
 ---
 title: Shell setup (ccuse)
-description: Set up the ccuse shell helper for per-shell switching
+description: Install the shell integration for per-terminal switching
 ---
 
-The `ccuse` command is a shell function that wraps `ccswitch env`. Add this to your shell profile (`.zshrc`, `.bashrc`, etc.):
+A program cannot change the environment of the terminal that launched it, so switching a single terminal needs a small shell function. Install it once:
 
 ```bash
-eval "$(ccswitch shellinit)"
+ccswitch setup
 ```
 
-Then restart your shell or source the file:
+`setup` detects zsh, bash or fish from `$SHELL` (or pass one: `ccswitch setup fish`) and adds one line to your shell profile, always on its own line. Running it again changes nothing. Then open a new terminal.
+
+`ccswitch doctor` warns when the integration is not loaded in the current terminal.
+
+## What it installs
+
+For zsh and bash, this line:
 
 ```bash
-source ~/.zshrc
+eval "$(command ccswitch shellinit zsh)"
 ```
 
-## What it does
+For fish, `~/.config/fish/conf.d/ccswitch.fish` containing `command ccswitch shellinit fish | source`.
 
-`ccswitch shellinit` prints:
-
-```bash
-ccuse() {
-  if [ "$1" = "--unset" ]; then eval "$(ccswitch env --unset)"; return; fi
-  eval "$(ccswitch env "$1")"
-}
-```
+`ccswitch shellinit` prints two functions: a `ccswitch` wrapper that lets the picker's "This terminal only" choice take effect in your shell, and `ccuse`, a shortcut for `ccswitch <name> --local`.
 
 ## Usage
 
 ```bash
-ccuse work           # activate 'work' profile in this shell
-ccuse bedrock-prod   # activate 'bedrock-prod' in this shell
-ccuse --unset        # clear all profile env vars
+ccswitch             # pick a profile, then "This terminal only" or "Everywhere"
+ccuse work           # this terminal only
+ccuse --unset        # back to the machine-wide profile
+ccswitch work        # everywhere (every terminal, desktop app, IDE)
 ```
 
-Each shell is independent — you can have `work` in one terminal and `personal` in another.
+Each terminal is independent: you can have `work` in one and `personal` in another. `ccswitch current` prints the profile the current terminal is on, and `ccswitch list` marks it with `[this terminal]`.
+
+## Prompt and status line
+
+A per-terminal switch exports `CCSWITCH_PROFILE`, which you can show in your prompt. `ccswitch prompt` prints the effective profile with no trailing newline, for status lines.

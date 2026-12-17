@@ -40,6 +40,9 @@ export interface DoctorSnapshot {
   // Keyed by profile name.
   profileStates: Record<string, ProfileState>
   now: Date
+  // Whether the ccswitch shell function is loaded in the invoking shell.
+  // false → per-terminal switching (ccuse) cannot work there. Undefined = not checked.
+  shellIntegration?: boolean
 }
 
 // Cross-check the ccswitch bookkeeping against the live Claude Code state and
@@ -110,6 +113,14 @@ export function diagnose(snap: DoctorSnapshot): Finding[] {
         message: `Profile '${profile.name}' points at isolated config dir '${profile.configDir}', which is missing.`,
       })
     }
+  }
+
+  if (snap.shellIntegration === false) {
+    findings.push({
+      level: 'warn',
+      message: 'Shell integration is not loaded in this terminal, so per-terminal switching (ccuse, "this terminal only") ' +
+        'will not work here. Install it with: ccswitch setup  (then open a new terminal)',
+    })
   }
 
   return findings

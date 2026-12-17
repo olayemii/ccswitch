@@ -36,11 +36,17 @@ Requires Node >= 18.
 ## Commands
 
 ```
-ccswitch                    interactive picker → global switch
-ccswitch <name>             global switch directly
+ccswitch                    interactive picker; asks "this terminal only" or
+                            "everywhere" after you pick a profile
+ccswitch <name>             switch everywhere (machine-wide) directly
+ccswitch <name> --local     switch this terminal only (same as: ccuse <name>)
+ccuse <name>                shortcut: switch this terminal only
+ccuse --unset               put this terminal back on the machine-wide profile
+ccswitch setup [shell]      install the shell integration into your shell
+                            profile (zsh, bash or fish; detected from $SHELL)
+ccswitch shellinit [shell]  print the shell integration (what setup installs)
 ccswitch env <name>         print export statements for the current shell
 ccswitch env --unset        print unset statements to clear this shell
-ccswitch shellinit          print a shell function (ccuse) for convenience
 ccswitch save <name> --type <login|api-key|bedrock|bedrock-key|custom>
                             snapshot current live state into a profile
                             (--type is required; bedrock-key reads
@@ -49,13 +55,17 @@ ccswitch add                guided setup (login / api-key / bedrock /
                             bedrock-key / custom; config isolation; optional
                             token capture)
 ccswitch help               overview of auth types and common commands
+ccswitch isolate <name>     give a login profile its own config dir so ccuse
+                            switches one shell with your OAuth sign-in
 ccswitch token <name>       capture a long-lived OAuth token (claude setup-token)
                             for a login profile, enabling per-shell on macOS
 ccswitch refresh <name>     replace a bedrock-key profile's bearer token in
                             place and re-derive its expiry (reads --token or
                             $AWS_BEARER_TOKEN_BEDROCK)
-ccswitch list               show profiles, mark the active one, show types
-ccswitch current            print active profile
+ccswitch list               show profiles; * marks the machine-wide one,
+                            [this terminal] the one this terminal is on
+ccswitch current            print the profile this terminal is on
+ccswitch prompt             same, bare (no newline) for prompts/status lines
 ccswitch doctor             diagnose active profile (name, type, config,
                             masked credential, account, token age)
 ccswitch remove <name>      delete a profile (+ its secret and isolated dir)
@@ -124,20 +134,54 @@ windows. To clear a shell's overrides:
 eval "$(ccswitch env --unset)"
 ```
 
-### `ccuse` helper
+### Shell integration (`setup`, `ccuse`)
 
-To avoid typing the `eval "$(...)"` line every time, load the shell function
-`ccswitch shellinit` prints, e.g. add this to your shell profile:
-
-```bash
-eval "$(ccswitch shellinit)"
-```
-
-Then switch a shell with:
+A program cannot change the environment of the terminal that launched it, so
+switching a single terminal needs a small shell function. Install it once:
 
 ```bash
-ccuse <name>
+ccswitch setup        # detects zsh / bash / fish from $SHELL
 ```
+
+`setup` adds one line to your shell profile (`~/.zshrc`, `~/.bash_profile` or
+`~/.bashrc`, or `~/.config/fish/conf.d/ccswitch.fish`), always on its own
+line, and does nothing if it is already there. Open a new terminal afterwards.
+`ccswitch doctor` warns when the integration is not loaded.
+
+You do not have to remember this step: the first time you run ccswitch
+interactively without the integration, it offers to install it. It never edits
+your shell profile without asking, and if you say no it will not ask again
+(run `ccswitch setup` whenever you change your mind).
+
+With it loaded:
+
+```bash
+ccswitch              # pick a profile, then "This terminal only" or "Everywhere"
+ccuse <name>          # shortcut for: ccswitch <name> --local
+ccuse --unset         # back to the machine-wide profile
+```
+
+`ccswitch <name>` (no flag) switches everywhere, as before, and says so. If the
+terminal you run it in had its own profile, that override is dropped so
+"everywhere" includes it.
+
+`ccswitch current` prints the profile the current terminal is actually on, and
+notes on stderr when that differs from the machine-wide one. `ccswitch list`
+marks the machine-wide profile with `*` and the terminal's own with
+`[this terminal]`.
+
+### Showing the profile in your prompt
+
+A per-terminal switch exports `CCSWITCH_PROFILE`, which is the cheapest thing
+to show in a shell prompt:
+
+```bash
+PROMPT='${CCSWITCH_PROFILE:+[$CCSWITCH_PROFILE] }'$PROMPT   # zsh, with setopt prompt_subst
+```
+
+`ccswitch prompt` prints the effective profile (the terminal's own, else the
+machine-wide one) with no trailing newline, for status lines, e.g. inside a
+Claude Code `statusLine` command: `profile=$(ccswitch prompt)`.
 
 ### Config isolation is per-shell only
 
@@ -245,36 +289,47 @@ liveness probe** (endpoints vary too much for a shared health check), and
 `ccswitch refresh` is `bedrock-key`-only — rotate a custom token with
 `ccswitch add --force`.
 
-## macOS keychain caveat
+## Per-shell OAuth login (`isolate`)
 
-On macOS, subscription logins are stored in the encrypted login keychain,
-which is a single global slot — it is not isolated per shell or per
-`CLAUDE_CONFIG_DIR`. This means two different subscription *logins* cannot be
-simultaneously live via the keychain on macOS: per-shell parallelism for a
-login profile requires a captured long-lived OAuth token instead of the live
-keychain credential.
+A `login` profile can run in one shell while other shells and the desktop app
+stay on a different account, using your normal OAuth sign-in:
 
-Run `ccswitch token <name>` (wraps `claude setup-token`) to capture a token
-for a login profile before using `ccswitch env <name>` on macOS. Without a
-captured token, `env` will explain this and refuse to proceed for a login
-profile.
+```bash
+ccswitch isolate work          # once: own config dir, then offers to sign in
+ccuse work                     # from then on: switch only this shell
+```
 
-**On all platforms — macOS, Windows, and Linux — `ccswitch env <name>` for a
-`login` profile requires a captured OAuth token.** Per-shell mode works by
-exporting `CLAUDE_CODE_OAUTH_TOKEN` into the shell; if the profile has no
-captured token, `ccswitch env <name>` throws `Profile '<name>' has no
-captured OAuth token. Run: ccswitch token <name>` regardless of OS. Run
-`ccswitch token <name>` first on any platform to enable per-shell use of a
-login profile.
+`isolate` offers to run the sign-in for you (skip with `--no-login`). The
+sign-in page opens in your default browser and signs every `claude.ai` tab in
+that browser profile into the account you authorise; to avoid that, copy the
+URL (press `c`) into a private window or another browser profile. If you
+`ccuse` an isolated profile that has not been signed in yet, ccswitch says so
+and offers to sign in; `ccswitch list` shows it as `[isolated, not signed in]`.
 
-**Known limitation:** the original design envisioned Windows/Linux login
-profiles being usable per-shell via an isolated, per-profile
-`CLAUDE_CONFIG_DIR` (each with its own `.credentials.json`) *without* needing
-a captured token, since `.credentials.json` moves with `CLAUDE_CONFIG_DIR` on
-those platforms. That path is not implemented in the current build —
-`buildEnvExport` in `src/envexport.ts` has no platform branch and always
-requires `profile.hasToken` plus a stored secret for `type: 'login'`, so
-token capture is required for per-shell login switching everywhere today.
+`isolate` creates `~/.ccswitch/homes/<name>` and symlinks everything in your
+main Claude config into it (settings, skills, plugins, agents, `CLAUDE.md`,
+projects and history), so the shell behaves exactly like your usual setup.
+Only the login is separate: Claude Code keys its stored credential to the
+config dir, so the isolated dir starts signed out and keeps its own login once
+you sign in. `.credentials.json` and the auth fields of `.claude.json` are
+never shared; the rest of `.claude.json` (MCP servers, onboarding state) is
+copied once.
+
+Running `isolate` again is safe: it links anything new and leaves existing
+files and the stored login alone. `ccswitch remove <name>` deletes the
+isolated dir; the symlinks are removed without touching your main config.
+
+If Claude Code rewrites a shared file such as `settings.json` inside the
+isolated dir, that file becomes a local copy and stops following your main
+config. Delete it and run `ccswitch isolate <name>` to relink it.
+
+### Long-lived tokens (`token`)
+
+Instead of `isolate`, a login profile can use a long-lived token captured
+with `ccswitch token <name>` (wraps `claude setup-token`). `ccswitch env`
+then exports `CLAUDE_CODE_OAUTH_TOKEN`. Tokens last about a year and
+`ccswitch` warns as they age. A login profile with neither an isolated config
+dir nor a token cannot be used per-shell, and `ccswitch env` says so.
 
 ## Development
 

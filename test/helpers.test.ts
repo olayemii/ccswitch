@@ -39,12 +39,29 @@ describe('buildApiKeyHelperCommand', () => {
 })
 
 describe('captureOAuthToken', () => {
-  it('returns trimmed token on success', async () => {
-    const run = vi.fn().mockResolvedValue({ stdout: '  tok-abc \n', stderr: '', code: 0 })
-    expect(await captureOAuthToken({ run })).toBe('tok-abc')
+  // `claude setup-token` is an interactive TUI: it shows a sign-in URL, may ask
+  // for a pasted code, and renders the token on screen. It must own the terminal,
+  // so the token is collected by asking the user to paste it afterwards.
+  it('runs setup-token attached to the terminal, then returns the pasted token', async () => {
+    const runInteractive = vi.fn().mockResolvedValue({ code: 0 })
+    const promptToken = vi.fn().mockResolvedValue('  sk-ant-oat01-abc \n')
+    expect(await captureOAuthToken({ runInteractive, promptToken })).toBe('sk-ant-oat01-abc')
+    expect(runInteractive).toHaveBeenCalledWith('claude', ['setup-token'])
   })
-  it('throws on non-zero exit', async () => {
-    const run = vi.fn().mockResolvedValue({ stdout: '', stderr: 'nope', code: 1 })
-    await expect(captureOAuthToken({ run })).rejects.toThrow(/setup-token/)
+  it('rejoins a token that the terminal wrapped across lines', async () => {
+    const runInteractive = vi.fn().mockResolvedValue({ code: 0 })
+    const promptToken = vi.fn().mockResolvedValue('sk-ant-oat01-abc\n  def')
+    expect(await captureOAuthToken({ runInteractive, promptToken })).toBe('sk-ant-oat01-abcdef')
+  })
+  it('throws on non-zero exit without prompting', async () => {
+    const runInteractive = vi.fn().mockResolvedValue({ code: 1 })
+    const promptToken = vi.fn()
+    await expect(captureOAuthToken({ runInteractive, promptToken })).rejects.toThrow(/setup-token/)
+    expect(promptToken).not.toHaveBeenCalled()
+  })
+  it('throws when no token is pasted', async () => {
+    const runInteractive = vi.fn().mockResolvedValue({ code: 0 })
+    await expect(captureOAuthToken({ runInteractive, promptToken: vi.fn().mockResolvedValue(null) })).rejects.toThrow(/no token/i)
+    await expect(captureOAuthToken({ runInteractive, promptToken: vi.fn().mockResolvedValue('  ') })).rejects.toThrow(/no token/i)
   })
 })
