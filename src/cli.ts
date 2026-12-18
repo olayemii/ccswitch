@@ -4,7 +4,7 @@ import { getPlatform, paths } from './platform.js'
 import { listProfiles, loadProfile, readActive, removeProfile, profileExists, writeActive, assertValidProfileName } from './profiles.js'
 import { getSecret, deleteSecret } from './secretStore.js'
 import { buildEnvExport, buildEnvUnset, buildShellSwitch, buildShellUnset, type ShellSyntax } from './envexport.js'
-import { shellInitScript, addHookLine, rcFileFor, detectShell, type Shell } from './shellHook.js'
+import { shellInitScript, addHookLine, rcFileFor, detectShell, parentProcessName, type Shell } from './shellHook.js'
 import { detectShellProfile, isolatedSignedIn, pickerOptions, profileAccount, accountEmail } from './scope.js'
 import { addStatusLine, removeStatusLine, STATUSLINE_COMMAND } from './statusLine.js'
 import { loadSettings, saveSettings, CUSTOM_MODEL_KEYS } from './settings.js'
@@ -70,7 +70,7 @@ export function parseModelOverrides(input: string): Record<string, string> {
 
 export async function runCli(
   argv: string[],
-  opts: { platform?: Platform; env?: NodeJS.ProcessEnv; interactive?: boolean; confirm?: (message: string) => Promise<boolean> } = {},
+  opts: { platform?: Platform; env?: NodeJS.ProcessEnv; interactive?: boolean; confirm?: (message: string) => Promise<boolean>; parentShell?: string | null } = {},
 ): Promise<number> {
   const program = new Command()
   // Positional options: `ccswitch env --unset` must reach the env subcommand,
@@ -95,8 +95,15 @@ export async function runCli(
 
   // Install the shell integration into the user's shell profile. Returns what
   // happened so callers can word their own follow-up.
+  let cachedShell: Shell | null | undefined
+  const currentShell = (): Shell | null => {
+    if (cachedShell === undefined) {
+      cachedShell = detectShell(env, opts.parentShell !== undefined ? opts.parentShell : parentProcessName(plat))
+    }
+    return cachedShell
+  }
   const installIntegration = (shellArg?: string): { status: 'installed' | 'present'; file: string } => {
-    const shell = (shellArg ?? detectShell(env)) as Shell | null
+    const shell = (shellArg ?? currentShell()) as Shell | null
     if (shell !== 'bash' && shell !== 'zsh' && shell !== 'fish') {
       throw new Error(`Could not tell which shell to set up${shellArg ? ` ('${shellArg}')` : ''}. Run: ccswitch setup bash | zsh | fish`)
     }
@@ -110,7 +117,7 @@ export async function runCli(
     return { status: 'installed', file }
   }
   const integrationInRc = (): boolean => {
-    const shell = detectShell(env)
+    const shell = currentShell()
     if (!shell) return false
     const file = rcFileFor(shell, env, plat)
     return existsSync(file) && addHookLine(readFileSync(file, 'utf8'), shell) === null
@@ -121,7 +128,7 @@ export async function runCli(
   // never installed silently (it edits the user's shell profile), and a "no"
   // is remembered so this asks once, not every run.
   const offerSetupOnce = async (): Promise<void> => {
-    if (!interactive || hookFile || !detectShell(env) || existsSync(declinedFile) || integrationInRc()) return
+    if (!interactive || hookFile || !currentShell() || existsSync(declinedFile) || integrationInRc()) return
     const yes = await confirm('Set up the ccswitch shell integration now? It lets you switch a single terminal (ccuse) and adds one line to your shell profile.')
     if (yes) {
       const r = installIntegration()
@@ -157,7 +164,7 @@ export async function runCli(
   const localSwitch = async (profile: Profile): Promise<void> => {
     if (!hookFile) {
       // Asked for explicitly, so offer even if the first-run offer was declined.
-      if (interactive && detectShell(env) && !integrationInRc()) {
+      if (interactive && currentShell() && !integrationInRc()) {
         if (await confirm('Switching one terminal needs the ccswitch shell integration. Set it up now?')) {
           const r = installIntegration()
           throw new Error(`Added the shell integration to ${r.file}. Open a new terminal, then run: ccuse ${profile.name}`)

@@ -55,6 +55,17 @@ describe('rcFileFor / detectShell', () => {
     expect(detectShell({ SHELL: '/bin/tcsh' })).toBeNull()
     expect(detectShell({})).toBeNull()
   })
+  it('prefers the shell that is actually running over $SHELL', () => {
+    expect(detectShell({ SHELL: '/bin/zsh' }, '-/opt/homebrew/bin/fish')).toBe('fish')
+    expect(detectShell({ SHELL: '/bin/zsh' }, 'fish')).toBe('fish')
+    expect(detectShell({ SHELL: '/opt/homebrew/bin/fish' }, '-zsh')).toBe('zsh')
+    expect(detectShell({}, '/bin/bash')).toBe('bash')
+  })
+  it('falls back to $SHELL when the parent process is not a known shell', () => {
+    expect(detectShell({ SHELL: '/bin/zsh' }, 'node')).toBe('zsh')
+    expect(detectShell({ SHELL: '/bin/zsh' }, null)).toBe('zsh')
+    expect(detectShell({}, 'node')).toBeNull()
+  })
   it('picks the rc file per shell', () => {
     expect(rcFileFor('zsh', { HOME: '/h' }, 'darwin')).toBe('/h/.zshrc')
     expect(rcFileFor('zsh', { HOME: '/h', ZDOTDIR: '/z' }, 'darwin')).toBe('/z/.zshrc')

@@ -173,6 +173,30 @@ describe('setup', () => {
     expect(await run(['setup'], env({ SHELL: '/bin/tcsh' }))).toBe(1)
     expect(err.join('')).toMatch(/bash|zsh|fish/)
   })
+
+  it('sets up the running shell when $SHELL names a different one', async () => {
+    const code = await runCli(['setup'], { platform: 'linux', env: env({ SHELL: '/bin/zsh' }), interactive: false, parentShell: '-/opt/homebrew/bin/fish' })
+    expect(code).toBe(0)
+    expect(existsSync(join(home, '.config', 'fish', 'conf.d', 'ccswitch.fish'))).toBe(true)
+    expect(existsSync(join(home, '.zshrc'))).toBe(false)
+  })
+})
+
+describe('running shell differs from $SHELL', () => {
+  it('a per-terminal switch from fish is not told the zsh integration is installed', async () => {
+    saveProfile(bedrock, p)
+    writeFileSync(join(home, '.zshrc'), 'eval "$(ccswitch shellinit)"\n')
+    writeFileSync(join(p.ccswitchDir, 'setup-declined'), '')
+    const seen: string[] = []
+    const code = await runCli(['b', '--local'], {
+      platform: 'linux', env: env({ SHELL: '/bin/zsh' }), interactive: true, parentShell: 'fish',
+      confirm: async (m: string) => { seen.push(m); return true },
+    })
+    expect(code).toBe(1)
+    expect(err.join('')).not.toMatch(/installed but not loaded/i)
+    expect(seen.length).toBe(1)
+    expect(readFileSync(join(home, '.config', 'fish', 'conf.d', 'ccswitch.fish'), 'utf8')).toContain('ccswitch shellinit fish | source')
+  })
 })
 
 describe('doctor and shell integration', () => {

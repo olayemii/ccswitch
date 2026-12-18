@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import type { Platform } from './types.js'
 
 export type Shell = 'bash' | 'zsh' | 'fish'
@@ -50,9 +51,22 @@ export function shellInitScript(shell: Shell): string {
   return (shell === 'fish' ? FISH_SCRIPT : POSIX_SCRIPT).join('\n') + '\n'
 }
 
-export function detectShell(env: NodeJS.ProcessEnv): Shell | null {
-  const base = path.basename(env.SHELL ?? '')
+function shellFromName(name: string | null | undefined): Shell | null {
+  const base = path.basename((name ?? '').trim().replace(/^-/, ''))
   return base === 'zsh' || base === 'bash' || base === 'fish' ? base : null
+}
+
+export function detectShell(env: NodeJS.ProcessEnv, parentShell?: string | null): Shell | null {
+  return shellFromName(parentShell) ?? shellFromName(env.SHELL)
+}
+
+export function parentProcessName(plat: Platform, pid: number = process.ppid): string | null {
+  if (plat === 'win32') return null
+  try {
+    return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null
+  } catch {
+    return null
+  }
 }
 
 export function rcFileFor(shell: Shell, env: NodeJS.ProcessEnv, plat: Platform): string {
