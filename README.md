@@ -195,10 +195,11 @@ ccswitch statusline
 Sets Claude Code's `statusLine` to `ccswitch prompt --account`, so every session
 shows which profile and account it is running on. It writes to the main
 `settings.json` and to the one in each isolated profile's config dir, and
-backs each file up first. A status line you already have is left alone: pass
-`--force` to replace it, or call `ccswitch prompt --account` from your own
-script. `ccswitch statusline --remove` takes it out again (only if it is the
-ccswitch one). Run it again after adding a new isolated profile only if that
+backs each file up first. If you already have a status line, the profile is
+put in front of it (`work (me@example.com) | <your status line>`) and yours
+keeps working as before; pass `--force` to replace it instead.
+`ccswitch statusline --remove` undoes it and gives your original status line
+back unchanged. Run it again after adding a new isolated profile only if that
 profile's config was not copied from one that already had it.
 
 ### Config isolation is per-shell only

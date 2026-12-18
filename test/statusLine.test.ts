@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { addStatusLine, removeStatusLine, STATUSLINE_COMMAND } from '../src/statusLine.js'
+import { spawnSync } from 'node:child_process'
+import { addStatusLine, removeStatusLine, STATUSLINE_COMMAND, STATUSLINE_PREFIX } from '../src/statusLine.js'
 import { profileAccount } from '../src/scope.js'
 import { runCli } from '../src/cli.js'
 import { paths } from '../src/platform.js'
@@ -22,19 +23,54 @@ describe('addStatusLine', () => {
     expect(addStatusLine(custom).result).toBe('present')
     expect(addStatusLine(custom, true).settings).toBe(custom)
   })
-  it('leaves a status line the user set up alone unless forced', () => {
-    const r = addStatusLine({ statusLine: theirs })
-    expect(r.result).toBe('other')
-    expect(r.settings.statusLine).toEqual(theirs)
-    expect(addStatusLine({ statusLine: theirs }, true).settings.statusLine).toEqual(ours)
+  it('puts the profile in front of a status line the user already has', () => {
+    const r = addStatusLine({ statusLine: { ...theirs, padding: 0 } })
+    expect(r.result).toBe('combined')
+    expect(r.settings.statusLine).toEqual({ type: 'command', padding: 0, command: STATUSLINE_PREFIX + theirs.command })
+    expect(addStatusLine(r.settings).result).toBe('present')
+  })
+  it('replaces it instead when forced', () => {
+    expect(addStatusLine({ statusLine: theirs }, true)).toEqual({ settings: { statusLine: ours }, result: 'installed' })
+  })
+  it('leaves a status line it cannot extend alone', () => {
+    const odd = { statusLine: { type: 'something-else' } }
+    expect(addStatusLine(odd)).toEqual({ settings: odd, result: 'other' })
   })
 })
 
 describe('removeStatusLine', () => {
-  it('removes ours only', () => {
+  it('removes ours', () => {
     expect(removeStatusLine({ a: 1, statusLine: ours })).toEqual({ settings: { a: 1 }, result: 'removed' })
-    expect(removeStatusLine({ statusLine: theirs }).result).toBe('other')
     expect(removeStatusLine({}).result).toBe('absent')
+  })
+  it('gives back the original status line after combining', () => {
+    const original = { statusLine: { ...theirs, padding: 0 } }
+    const r = removeStatusLine(addStatusLine(original).settings)
+    expect(r).toEqual({ settings: original, result: 'restored' })
+  })
+  it('never deletes a status line script of the user that merely calls ccswitch prompt', () => {
+    const own = { statusLine: { type: 'command', command: 'echo "$(ccswitch prompt) | $(date)"' } }
+    expect(removeStatusLine(own)).toEqual({ settings: own, result: 'other' })
+    expect(removeStatusLine({ statusLine: theirs }).result).toBe('other')
+  })
+})
+
+describe('combined status line command', () => {
+  const sh = (command: string, path: string) =>
+    spawnSync('sh', ['-c', command], { input: '{"x":1}', env: { PATH: path }, encoding: 'utf8' }).stdout
+  const fakeBin = (output: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ccs-bin-'))
+    writeFileSync(join(dir, 'ccswitch'), `#!/bin/sh\nprintf '%s' '${output}'\n`, { mode: 0o755 })
+    return `${dir}:/usr/bin:/bin`
+  }
+  const combined = STATUSLINE_PREFIX + 'input=$(cat); printf "got %s" "$input"'
+
+  it('prints the profile, then the original output, which still receives stdin', () => {
+    expect(sh(combined, fakeBin('work (a@b.co)'))).toBe('work (a@b.co) | got {"x":1}')
+  })
+  it('prints only the original output when no profile is active or ccswitch is missing', () => {
+    expect(sh(combined, fakeBin(''))).toBe('got {"x":1}')
+    expect(sh(combined, '/usr/bin:/bin')).toBe('got {"x":1}')
   })
 })
 
@@ -96,15 +132,16 @@ describe('cli', () => {
     expect(await runCli(['statusline'], { platform: 'linux' })).toBe(0)
     expect(read(p.settingsFile).statusLine).toEqual(ours)
     expect(read(join(iso, 'settings.json')).statusLine).toEqual(ours)
-    expect(read(join(busy, 'settings.json')).statusLine).toEqual(theirs)
-    expect(out.join('')).toContain('--force')
-
-    await runCli(['statusline', '--force'], { platform: 'linux' })
-    expect(read(join(busy, 'settings.json')).statusLine).toEqual(ours)
+    expect(read(join(busy, 'settings.json')).statusLine.command).toBe(STATUSLINE_PREFIX + theirs.command)
+    expect(out.join('')).toContain("profile 'busy': added the profile in front of your existing status line")
 
     await runCli(['statusline', '--remove'], { platform: 'linux' })
     expect(read(p.settingsFile).statusLine).toBeUndefined()
     expect(read(join(iso, 'settings.json')).statusLine).toBeUndefined()
+    expect(read(join(busy, 'settings.json')).statusLine).toEqual(theirs)
+
+    await runCli(['statusline', '--force'], { platform: 'linux' })
+    expect(read(join(busy, 'settings.json')).statusLine).toEqual(ours)
     expect(existsSync(p.settingsFile)).toBe(true)
   })
 })

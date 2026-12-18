@@ -262,14 +262,14 @@ export async function runCli(
     .command('statusline')
     .description('show the active profile and account in the Claude Code status line')
     .option('--remove', 'take the ccswitch status line out again')
-    .option('--force', 'replace a status line you already have')
+    .option('--force', 'replace a status line you already have instead of adding to it')
     .action((o: { remove?: boolean; force?: boolean }) => {
       // Isolated profiles have their own settings.json, so each one needs it too.
       const targets = [
         { label: 'main config', file: p.settingsFile },
         ...listProfiles(p).filter((x) => x.configDir).map((x) => ({ label: `profile '${x.name}'`, file: path.join(x.configDir!, 'settings.json') })),
       ]
-      let skipped = false
+      let added = false
       for (const t of targets) {
         let settings: any
         try {
@@ -279,22 +279,21 @@ export async function runCli(
           continue
         }
         const r = o.remove ? removeStatusLine(settings) : addStatusLine(settings, o.force)
-        if (r.result === 'installed' || r.result === 'removed') saveSettings(t.file, r.settings, nowIso())
-        if (r.result === 'other') skipped = true
+        const changed = r.result === 'installed' || r.result === 'combined' || r.result === 'removed' || r.result === 'restored'
+        if (changed) saveSettings(t.file, r.settings, nowIso())
+        if (changed && !o.remove) added = true
         const what = {
           installed: 'status line added',
-          present: 'already set up',
-          other: o.remove ? 'has a different status line; left it alone' : 'already has a different status line; left it alone',
+          combined: 'added the profile in front of your existing status line',
+          present: 'already shows the profile',
+          other: o.remove ? 'has a status line ccswitch did not add; left it alone' : 'has a status line ccswitch cannot extend; left it alone',
           removed: 'status line removed',
+          restored: 'profile removed; your own status line is back as it was',
           absent: 'no status line',
         }[r.result]
         process.stdout.write(`${t.label}: ${what}\n`)
       }
-      if (o.remove) return
-      if (skipped) {
-        process.stdout.write(`To replace it: ccswitch statusline --force   (or add this to your own: ${STATUSLINE_COMMAND})\n`)
-      }
-      process.stdout.write('New Claude Code sessions show the active profile at the bottom.\n')
+      if (added) process.stdout.write('New Claude Code sessions show the active profile at the bottom. Undo with: ccswitch statusline --remove\n')
     })
 
   program
