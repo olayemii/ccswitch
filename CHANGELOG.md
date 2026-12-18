@@ -5,6 +5,17 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-18
+
+### Fixed
+
+- Running a shell other than your login shell (for example fish in a terminal
+  whose `$SHELL` is still zsh) made a per-terminal switch fail with "The shell
+  integration is installed but not loaded in this terminal", and opening a new
+  terminal never helped. ccswitch now looks at the shell it was started from
+  and only falls back to `$SHELL`, so `ccswitch setup` and the setup prompts
+  target the shell you are actually using.
+
 ## [0.4.1] - 2026-12-18
 
 ### Fixed
@@ -194,6 +205,7 @@ Initial release.
   `CLAUDE_CONFIG_DIR`.
 
 [#1]: https://github.com/olayemii/ccswitch/pull/1
+[0.4.2]: https://github.com/olayemii/ccswitch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/olayemii/ccswitch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/olayemii/ccswitch/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/olayemii/ccswitch/compare/v0.3.0...v0.3.1
