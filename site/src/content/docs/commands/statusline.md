@@ -16,14 +16,16 @@ ccswitch prompt [--account]
 
 It writes to the main `settings.json` and to the one inside each isolated profile's config dir, since those have their own settings. Each file is backed up first. Open a new Claude Code session to see it.
 
+If you already have a status line, ccswitch keeps it and puts the profile in front: `work (me@example.com) | <your status line>`. Your own command runs unchanged and still receives Claude Code's input.
+
 **`ccswitch prompt`** prints the profile the current terminal is on (its own, else the machine-wide one) with no trailing newline, so it can be dropped into a shell prompt or your own status line script. It prints nothing when no profile is active.
 
 ## Options
 
 | Option | Description |
 |--------|-------------|
-| `statusline --remove` | Take the ccswitch status line out again. A status line that is not from ccswitch is left alone |
-| `statusline --force` | Replace a status line you already have. Without it, an existing status line is never overwritten |
+| `statusline --remove` | Undo it. If ccswitch added the profile to a status line you already had, yours is put back exactly as it was |
+| `statusline --force` | Replace a status line you already have instead of adding to it |
 | `prompt --account` | Add the signed-in email of a login profile: `work (me@example.com)`. Other profile types print the name only |
 
 ## Examples
@@ -32,9 +34,8 @@ It writes to the main `settings.json` and to the one inside each isolated profil
 $ ccswitch statusline
 main config: status line added
 profile 'work': status line added
-profile 'client': already has a different status line; left it alone
-To replace it: ccswitch statusline --force   (or add this to your own: ccswitch prompt --account)
-New Claude Code sessions show the active profile at the bottom.
+profile 'client': added the profile in front of your existing status line
+New Claude Code sessions show the active profile at the bottom. Undo with: ccswitch statusline --remove
 
 $ ccswitch prompt --account
 work (me@example.com)
@@ -42,7 +43,7 @@ work (me@example.com)
 
 ## Using your own status line
 
-If you already have a status line script, keep it and call ccswitch from it:
+To place the profile somewhere else in your own status line script, call ccswitch from it instead (`ccswitch statusline` then reports it as already set up):
 
 ```bash
 profile=$(ccswitch prompt --account)

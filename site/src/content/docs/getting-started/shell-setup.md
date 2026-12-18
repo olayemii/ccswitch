@@ -40,4 +40,4 @@ Each terminal is independent: you can have `work` in one and `personal` in anoth
 
 A per-terminal switch exports `CCSWITCH_PROFILE`, which you can show in your prompt. `ccswitch prompt` prints the effective profile with no trailing newline, for status lines. Add `--account` to include the signed-in email of a login profile.
 
-To show it at the bottom of every Claude Code session, run `ccswitch statusline` once. It leaves a status line you already have alone (`--force` replaces it) and `ccswitch statusline --remove` undoes it. See [ccswitch statusline / prompt](/ccswitch/commands/statusline/).
+To show it at the bottom of every Claude Code session, run `ccswitch statusline` once. If you already have a status line it is kept, with the profile added in front (`--force` replaces it instead), and `ccswitch statusline --remove` undoes it. See [ccswitch statusline / prompt](/ccswitch/commands/statusline/).
